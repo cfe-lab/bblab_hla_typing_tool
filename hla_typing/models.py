@@ -51,13 +51,13 @@ class Interpretation(models.Model):
     locus = models.CharField(max_length=1, choices=LOCI)
 
 
-class MatchingCombinedStandard(BaseModel):
+class MatchingCombinedStandard(models.Model):
     name = models.CharField(max_length=100)
     mismatch_count = models.IntegerField(validators=[MinValueValidator(0)])
     interpretation = models.ForeignKey(Interpretation, on_delete=models.CASCADE)
 
 
-class Mismatch(BaseModel):
+class Mismatch(models.Model):
     matching_combined_standard = models.ForeignKey(
         MatchingCombinedStandard,
         on_delete=models.CASCADE,
