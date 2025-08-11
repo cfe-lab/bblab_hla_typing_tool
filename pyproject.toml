@@ -1,0 +1,111 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bblab_hla_typing_tool"
+description = ''
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+keywords = []
+authors = [
+  { name = "Rosemary McCloskey", email = "retired@bccfe.ca" },
+  { name = "David Rickett", email = "drickett@bccfe.ca" },
+  { name = "Richard Liang", email = "rliang@bccfe.ca" },
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Python :: Implementation :: PyPy",
+]
+
+dynamic = ["version"]
+dependencies = [
+    "channels[daphne]>=4.3.0",
+    "django>=5.2.4",
+]
+
+[dependency-groups]
+dev = [
+  "pre-commit>=4.1.0",
+  "pytest>=8.3.5",
+  "pytest-cov>=6.0.0",
+  "pytest-html>=4.1.1",
+  "pytest-mock>=3.14.0",
+  "pytest-xdist>=3.6.1",
+  "ruff>=0.9.9",
+]
+
+[project.urls]
+Documentation = "https://github.com/cfe-lab/bblab_hla_typing_tool/blob/main/README.md"
+Issues = "https://github.com/cfe-lab/bblab_hla_typing_tool/issues"
+Source = "https://github.com/cfe-lab/bblab_hla_typing_tool"
+
+[tool.hatch.version]
+path = "hla_typing/__about__.py"
+
+[tool.hatch.build]
+include = [
+  "hla_typing/*.py",
+  "hla_typing/migrations/*.py",
+]
+exclude = [
+  "hla_typing_site",
+  "manage.py",
+]
+skip-excluded-dirs = true
+directory = "output"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hla_typing"]
+
+[tool.uv]
+package = true
+
+[tool.pytest.ini_options]
+pythonpath = "."
+minversion = "6.0"
+addopts = "-ra -n 4 --cov --cov-report term --cov-report xml --strict-markers -m 'not slow'"
+testpaths = ["tests"]
+markers = [
+  "integration: Run integration tests",
+  "slow: Run integration tests that take a really long time",
+]
+
+[tool.coverage.run]
+branch = true
+parallel = true
+source = ["."]
+omit = [
+    
+]
+
+[tool.coverage.report]
+exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
+skip_empty = true
+
+[tool.coverage.xml]
+output = 'coverage.xml'
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "C"]
+# ignore warnings where `== True` occurs, because we're using a lot of pandas
+# https://www.flake8rules.com/rules/E712.html
+ignore = ["E712"]
+
+
+[tool.pydocstyle]
+match = "**/*.py"
+
+[tool.mypy]
+plugins = ["numpy.typing.mypy_plugin"]
+ignore_missing_imports = true
