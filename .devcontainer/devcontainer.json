@@ -21,12 +21,12 @@
 		"update apt": [
 			"/usr/bin/apt",
 			"update"
-		],
-		"sync venv/install if missing": [
-			"/usr/local/bin/uv",
-			"sync",
-			"--frozen"
 		]
+		// "sync venv/install if missing": [
+		// 	"/usr/local/bin/uv",
+		// 	"sync",
+		// 	"--frozen"
+		// ]
 	},
 	"postCreateCommand": {
 		"install ssh client": [
