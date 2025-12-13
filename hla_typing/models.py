@@ -1,9 +1,16 @@
+from typing import cast
+
 from django.contrib.sessions.models import Session
 from django.core.validators import MinValueValidator
 from django.db import models
-
 from easyhla.easyhla import HLAAlgorithm, HLAInterpretation
-from easyhla.utils import nuc2bin
+from easyhla.models import (
+    HLACombinedStandard,
+    HLAMatchDetails,
+    HLAMismatch,
+    HLASequence,
+)
+from easyhla.utils import HLA_LOCUS, nuc2bin
 
 
 class Run(models.Model):
@@ -51,19 +58,45 @@ class Interpretation(models.Model):
     exon3 = models.CharField(max_length=500)
     locus = models.CharField(max_length=1, choices=LOCI)
 
-    def build_interpretation() -> HLAInterpretation:
+    def get_hla_sequence(self) -> HLASequence:
+        return HLASequence(
+            two=nuc2bin(self.exon2),
+            intron=nuc2bin(self.intron),
+            three=nuc2bin(self.exon3),
+            name=self.name,
+            locus=cast(HLA_LOCUS, self.locus),
+        )
+
+    def build_interpretation(self) -> HLAInterpretation:
         if self.status != self.COMPLETE:
             raise RuntimeError("HLA algorithm run has not completed")
 
         # Collect all of the MatchingAllelePairs found and collate them.
         allele_pair_infos: list[tuple[tuple[int, ...], int, tuple[str, str]]] = [
-            nuc2bin(ap.sequence), ap.mismatch_count(), (ap.allele_1, ap.allele_2)
+            (nuc2bin(ap.sequence), ap.mismatch_count(), (ap.allele_1, ap.allele_2))
             for ap in self.matching_allele_pairs.all()
         ]
 
-        # TOMORROW continue from here
+        combined_standards_and_counts: dict[HLACombinedStandard, int] = (
+            HLAAlgorithm.combine_matching_allele_pairs(
+                allele_pair_infos
+            )  # FIXME we have to implement this
+        )
 
-
+        return HLAInterpretation(
+            hla_sequence=self.get_hla_sequence(),
+            matches={
+                combined_std: HLAMatchDetails(
+                    mismatches=HLAAlgorithm.get_mismatches(
+                        combined_std.standard_bin,
+                        self.get_hla_sequence().sequence_for_interpretation,
+                        cast(HLA_LOCUS, self.locus),
+                    ),
+                )
+                for combined_std in combined_standards_and_counts
+            },
+            allele_frequencies=HLAAlgorithm.load_default_hla_frequencies(),
+        )
 
 
 class MatchingAllelePair(models.Model):
@@ -73,6 +106,7 @@ class MatchingAllelePair(models.Model):
     This is meant to encapsulate the values produced by
     `HLAAlgorithm.combine_standards_stepper`.
     """
+
     interpretation = models.ForeignKey(
         Interpretation,
         on_delete=models.CASCADE,
@@ -84,16 +118,9 @@ class MatchingAllelePair(models.Model):
 
     sequence = models.CharField(max_length=600)  # probably only 270 + 276 is needed
 
-    def mismatch_count(self) -> int:
-        return self.mismatches.count()
-
-
-class Mismatch(models.Model):
-    matching_allele_pair = models.ForeignKey(
-        MatchingAllelePair,
-        on_delete=models.CASCADE,
-        related_name="mismatches",
-    )
-    index = models.IntegerField(validators=[MinValueValidator(1)])
-    observed_base = models.CharField(max_length=1)
-    expected_base = models.CharField(max_length=1)
+    def mismatches(self) -> list[HLAMismatch]:
+        return HLAAlgorithm.get_mismatches(
+            nuc2bin(self.sequence),
+            self.interpretation.get_hla_sequence().sequence_for_interpretation,
+            cast(HLA_LOCUS, self.interpretation.locus),
+        )
