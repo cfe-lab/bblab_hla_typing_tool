@@ -49,7 +49,7 @@ class Interpretation(models.Model):
         C: "C",
     }
 
-    run = models.ForeignKey(Run, on_delete=models.CASCADE)
+    run = models.ForeignKey(Run, on_delete=models.CASCADE, related_name="interpretations")
     name = models.CharField(max_length=100)
     status = models.CharField(max_length=10, choices=STATUSES, default=PENDING)
 
