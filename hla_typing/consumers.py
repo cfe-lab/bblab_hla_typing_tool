@@ -8,11 +8,11 @@ from asgiref.sync import async_to_sync
 from Bio.Seq import MutableSeq, Seq
 from channels.generic.websocket import WebsocketConsumer
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
-from hla_algorithm.models import HLASequence, HLAStandard
+from hla_algorithm.models import HLAInterpretation, HLASequence, HLAStandard
 from hla_algorithm.utils import HLA_LOCUS, EXON_NAME
 from pydantic import BaseModel, model_validator
 
-from .bblab_lib import pair_exons
+from .bblab_lib import HLAInterpretationRow, pair_exons
 from .models import Interpretation, MatchingAllelePair, Run
 
 # A message that we want to send through the websocket from the frontend can be:
@@ -55,6 +55,16 @@ class HLAToolConsumer(WebsocketConsumer):
     def disconnect(self, close_code):
         pass
 
+    def assign_interpretation_to_worker(self, interp: Interpretation):
+        async_to_sync(self.channel_layer.send)(
+            "hla-worker",
+            {
+                "type": "start_interpretation",
+                "id": self.scope["session"].id,
+                "interpretation": interp.id,
+            },
+        )
+
     def receive(self, text_data):
         received: HLAJobInstruction = HLAJobInstruction.model_validate(
             json.loads(text_data)
@@ -88,8 +98,8 @@ class HLAToolConsumer(WebsocketConsumer):
             }
 
             sequences: list[HLASequence]
-            unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
-            sequences, unmatched = pair_exons(
+            self.unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
+            sequences, self.unmatched = pair_exons(
                 Bio.SeqIO.parse(StringIO(received.input_fasta), "fasta"),
                 received.locus,
                 loaded_standards.standards[received.locus][example_standard_names[received.locus]],
@@ -98,41 +108,105 @@ class HLAToolConsumer(WebsocketConsumer):
             self.interpretations: list[Interpretation] = []
             for input_seq in sequences:
                 self.interpretations.append(
-                        self.run.interpretations.create(
-                        name=input_seq.name,
-                        status="pending",
-                        exon2=input_seq.two,
-                        intron=input_seq.intron,
-                        exon3=input_seq.three,
-                        locus=received.locus,
-                    )
+                    self.run.interpretations.create(
+                    name=input_seq.name,
+                    status="pending",
+                    exon2=input_seq.two,
+                    intron=input_seq.intron,
+                    exon3=input_seq.three,
+                    locus=received.locus,
                 )
+            )
 
-            self.completed_interpretations
+            self.current_interp_idx: int = 0
 
             # Kick off the job:
+            self.assign_interpretation_to_worker(self.interpretations[0])
+
+    def worker_started_run(self, event) -> None:
+        # Information we expect back from the worker:
+        # - the worker's channel name
+        self.worker_channel_name = event["worker_channel_name"]
+
+        # Note: if this message is dropped, we can just confirm it by checking that the interp is now running
+
+        # Report back the unmatched sequences:
+        self.send_json(
+            {
+                "status": "job started",
+                "unmatched": list(unmatched[received.locus].keys())
+            },
+        )
+
+    def continue_run(self) -> None:
+        self.current_interp_idx += 1
+        if self.current_interp_idx > len(self.interpretations):
+            # We've finished all of the interpretations; notify the frontend.
+            self.send_json({"status": "run_completed"})
+            return
+
+        self.assign_interpretation_to_worker(self.interpretations[self.current_interp_idx])
+
+    def progress_reported(self, event):
+        # The worker reports that something has happened: a matching allele pair
+        # was found, or the interpretation has completed, or maybe a failure.
+        # We go to the DB to find out the details.
+
+        current_interp = self.interpretations[self.current_interp_idx].refresh()
+
+        if current_interp.status == Interpretation.RUNNING and self.mode == "single_sequence":
+            matching_allele_pairs: list[MatchingAllelePair] = current_interp.matching_allele_pairs.all()
+
+            self.send_json(
+                {
+                    "status": "running",
+                    "matches": [
+                        {
+                            "allele_1": map.allele_1,
+                            "allele_2": map.allele_2,
+                            "sequence": map.sequence,
+                            "mismatches": [
+                                mm.model_dump() for mm in map.mismatches.all()
+                            ],
+                        }
+                        for map in current_interp.matching_allele_pairs.all()
+                    ]
+                }
+            )
+
+            # Tell the worker to continue.
             async_to_sync(self.channel_layer.send)(
                 "hla-worker",
                 {
-                    "type": "batch",
+                    "type": "continue",
                     "id": self.scope["session"].id,
-                    "interpretation": self.interpretations[0].id,
                 },
             )
 
-            # Report back the unmatched sequences:
+        elif current_interp.status == Interpretation.COMPLETE:
             self.send_json(
                 {
-                    "status": "job started",
-                    "unmatched": list(unmatched[received.locus].keys())
-                },
+                    "status": "interpretation_completed",
+                    "result": HLAInterpretationRow.summary_row(
+                        current_interp.build_interpretation()
+                    ).model_dump()
+                }
+            )
+            self.continue_run()
+
+        elif current_interp.status == Interpretation.FAILED:
+            self.send_json(
+                {
+                    "status": "interpretation_failed",
+                }  # do we have any other details that we could send?  maybe pack it into the event
             )
 
-    def step_completed(self, event):
-        # This is received from the worker and signifies that a matching
-        # allele pair was found.
-        # event should contain the database ID of the matching allele pair
-        # that was just found:
-        matching_allele_pair: MatchingAllelePair = MatchingAllelePair.get(event["pair_id"])
-        # Actually at this point we should really get *all* the pairs, in case
-        # a message was dropped.
+        else:  # cancelled or pending
+            pass  # is this a failure?  why did we trigger this on a cancelled/pending job?
+
+
+
+# Types of messages the worker might get:
+# - cancel
+# - start_interpretation
+# - continue
