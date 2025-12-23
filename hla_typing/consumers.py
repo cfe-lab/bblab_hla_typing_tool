@@ -1,15 +1,19 @@
 import json
-from enum import Enum
 from io import StringIO
-from typing import Literal, Optional, Self, TypedDict, cast
+from typing import Generator, Literal, Optional, Self, cast
 
 import Bio
 from asgiref.sync import async_to_sync
 from Bio.Seq import MutableSeq, Seq
+from channels.consumer import SyncConsumer
+from channels.exceptions import StopConsumer
 from channels.generic.websocket import WebsocketConsumer
+
+from django.contrib.sessions.models import Session
+
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
-from hla_algorithm.models import HLAInterpretation, HLASequence, HLAStandard
-from hla_algorithm.utils import HLA_LOCUS, EXON_NAME
+from hla_algorithm.models import HLAInterpretation, HLASequence, HLAStandard, HLAStandardMatch
+from hla_algorithm.utils import HLA_LOCUS, EXON_NAME, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
 from .bblab_lib import HLAInterpretationRow, pair_exons
@@ -60,8 +64,8 @@ class HLAToolConsumer(WebsocketConsumer):
             "hla-worker",
             {
                 "type": "start_interpretation",
-                "id": self.scope["session"].id,
-                "interpretation": interp.id,
+                "session_id": self.scope["session"].id,
+                "interpretation_id": interp.id,
             },
         )
 
@@ -98,11 +102,15 @@ class HLAToolConsumer(WebsocketConsumer):
             }
 
             sequences: list[HLASequence]
-            self.unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
-            sequences, self.unmatched = pair_exons(
+            unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
+            sequences, unmatched = pair_exons(
                 Bio.SeqIO.parse(StringIO(received.input_fasta), "fasta"),
                 received.locus,
                 loaded_standards.standards[received.locus][example_standard_names[received.locus]],
+            )
+
+            self.unmatched_sequences: list[str] = list(
+                unmatched[received.locus].keys()
             )
 
             self.interpretations: list[Interpretation] = []
@@ -120,6 +128,14 @@ class HLAToolConsumer(WebsocketConsumer):
 
             self.current_interp_idx: int = 0
 
+            # Report back the unmatched sequences:
+            self.send_json(
+                {
+                    "status": "starting job",
+                    "unmatched": list(unmatched[received.locus].keys()),
+                },
+            )
+
             # Kick off the job:
             self.assign_interpretation_to_worker(self.interpretations[0])
 
@@ -131,12 +147,7 @@ class HLAToolConsumer(WebsocketConsumer):
         # Note: if this message is dropped, we can just confirm it by checking that the interp is now running
 
         # Report back the unmatched sequences:
-        self.send_json(
-            {
-                "status": "job started",
-                "unmatched": list(unmatched[received.locus].keys())
-            },
-        )
+        self.send_json({"status": "job started"})
 
     def continue_run(self) -> None:
         self.current_interp_idx += 1
@@ -178,7 +189,7 @@ class HLAToolConsumer(WebsocketConsumer):
             async_to_sync(self.channel_layer.send)(
                 "hla-worker",
                 {
-                    "type": "continue",
+                    "type": "continue_interpretation",
                     "id": self.scope["session"].id,
                 },
             )
@@ -210,3 +221,79 @@ class HLAToolConsumer(WebsocketConsumer):
 # - cancel
 # - start_interpretation
 # - continue
+
+class StartInterpretationEvent(BaseModel):
+    session_id: int
+    interpretation_id: int
+    mismatch_tolerance: int = 0
+
+class HLAToolWorkerConsumer(SyncConsumer):
+
+    def cancel(self, event):
+        raise StopConsumer()
+
+    def start_interpretation(self, event):
+        params: StartInterpretationEvent = StartInterpretationEvent.model_validate(event)
+
+        self.session: Session = Session.get(params.session_id)
+        self.interpretation: Interpretation = Interpretation.get(params.interpretation_id)
+
+        self.hla_alg: HLAAlgorithm = HLAAlgorithm()  # FIXME we need to customize this
+
+        locus: HLA_LOCUS = cast(HLA_LOCUS, self.interpretation.locus)
+        self.sequence: HLASequence = HLASequence(
+            two=nuc2bin(self.interpretation.exon2),
+            intron=nuc2bin(self.interpretation.intron),
+            three=nuc2bin(self.interpretation.exon3),
+            name=self.interpretation.name,
+            locus=locus,
+        )
+
+        self.matching_standards: list[HLAStandardMatch] = self.hla_alg.get_matching_standards(
+            self.sequence.sequence_for_interpretation,
+            self.hla_alg.hla_standards[locus],  # FIXME do we want to tweak the mismatch threshold here?
+        )
+
+        self.alg_stepper: Generator[tuple[tuple[int, ...], int, tuple[str, str]], None, None] = (
+            self.hla_alg.combine_standards_stepper(
+                self.matching_standards,
+                self.sequence.sequence_for_interpretation,
+                params.mismatch_tolerance
+            )
+        )
+
+        # Signal back to the caller that we're starting:
+        async_to_sync(self.channel_layer.group_send)(
+            "hla_controllers",
+            {
+                "type": "hla_controllers.worker_started_run",
+                "worker_channel_name": self.channel_name,  # FIXME we need to set up a group for each session probably, that way all open tabs will be notified
+            }
+        )
+
+        # FIXME this whole chunk belongs in another method so it can also
+        # be called from continue_interpretation
+        try:
+            match_details = tuple[tuple[int, ...], int, tuple[str, str]] = self.alg_stepper.next()
+        except StopIteration:
+            # Job is actually finished; do the cleanup
+            # FIXME fill this in
+            pass
+
+        seq_bin: tuple[int, ...] = match_details[0]
+        allele_pair: tuple[str, str] = match_details[2]
+        self.interpretation.matching_allele_pairs.create(
+            allele_1=allele_pair[0],
+            allele_2=allele_pair[1],
+            sequence=bin2nuc(seq_bin),
+        )
+
+        # Signal back to the caller that we've got a result:
+        async_to_sync(self.channel_layer.group_send)(
+            "hla_controllers",
+            {"type": "hla_controllers.progress_reported"}
+        )
+
+
+    def continue_interpretation(self, event):
+        pass

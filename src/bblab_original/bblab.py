@@ -9,7 +9,7 @@ import typer
 from Bio.Seq import MutableSeq, Seq
 from Bio.SeqIO import parse
 
-from .bblab_lib import (
+from ...hla_typing.bblab_lib import (
     EXON_AND_OTHER_EXON,
     HLAInterpretationRow,
     HLAMismatchRow,
