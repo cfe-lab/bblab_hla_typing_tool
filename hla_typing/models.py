@@ -58,6 +58,8 @@ class Interpretation(models.Model):
     exon3 = models.CharField(max_length=500)
     locus = models.CharField(max_length=1, choices=LOCI)
 
+    mismatch_tolerance = models.PositiveIntegerField(default=0)  # "positive" is a misnomer
+
     def get_hla_sequence(self) -> HLASequence:
         return HLASequence(
             two=nuc2bin(self.exon2),
@@ -78,9 +80,10 @@ class Interpretation(models.Model):
         ]
 
         combined_standards_and_counts: dict[HLACombinedStandard, int] = (
-            HLAAlgorithm.combine_matching_allele_pairs(
-                allele_pair_infos
-            )  # FIXME we have to implement this
+            HLAAlgorithm.collate_matching_allele_pairs(
+                allele_pair_infos,
+                self.mismatch_tolerance,
+            )
         )
 
         return HLAInterpretation(
