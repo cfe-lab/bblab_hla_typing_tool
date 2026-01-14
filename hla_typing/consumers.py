@@ -10,6 +10,7 @@ from channels.exceptions import StopConsumer
 from channels.generic.websocket import WebsocketConsumer
 
 from django.contrib.sessions.models import Session
+from django.db import transaction
 
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
 from hla_algorithm.models import HLAInterpretation, HLASequence, HLAStandard, HLAStandardMatch
@@ -53,18 +54,40 @@ class HLAJobInstruction(BaseModel):
 
 
 class HLAToolConsumer(WebsocketConsumer):
+
+    @staticmethod
+    def channel_group_name(session: Session) -> str:
+        return f"hla_tool_{session.id}"
+
     def connect(self):
         self.accept()
+        self.session: Session = self.scope["session"]
+        async_to_sync(self.channel_layer.group_add)(
+            self.channel_group_name(self.session),
+            self.channel_name,
+        )
+
+        # Check for an existing run attached to this session, e.g. if this
+        # is a second tab/window opened, or if the user has navigated away
+        # and then back:
+        self.run: Optional[Run] = None
+        try:
+            self.run = Run.objects.get(session=self.session)
+        except Run.DoesNotExist:
+            pass
 
     def disconnect(self, close_code):
-        pass
+        async_to_sync(self.channel_layer.group_discard)(
+            self.channel_group_name(self.session),
+            self.channel_name,
+        )
 
     def assign_interpretation_to_worker(self, interp: Interpretation):
         async_to_sync(self.channel_layer.send)(
             "hla-worker",
             {
                 "type": "start_interpretation",
-                "session_id": self.scope["session"].id,
+                "session_id": self.session.id,
                 "interpretation_id": interp.id,
             },
         )
@@ -163,7 +186,9 @@ class HLAToolConsumer(WebsocketConsumer):
         # was found, or the interpretation has completed, or maybe a failure.
         # We go to the DB to find out the details.
 
-        current_interp = self.interpretations[self.current_interp_idx].refresh()
+        current_interp: Interpretation = (
+            self.interpretations[self.current_interp_idx].refresh()
+        )
 
         if current_interp.status == Interpretation.RUNNING and self.mode == "single_sequence":
             matching_allele_pairs: list[MatchingAllelePair] = current_interp.matching_allele_pairs.all()
@@ -227,16 +252,25 @@ class StartInterpretationEvent(BaseModel):
     interpretation_id: int
     mismatch_tolerance: int = 0
 
+
 class HLAToolWorkerConsumer(SyncConsumer):
 
-    def cancel(self, event):
+    def cancel(self, event) -> None:
         raise StopConsumer()
 
-    def start_interpretation(self, event):
+    def start_interpretation(self, event) -> None:
         params: StartInterpretationEvent = StartInterpretationEvent.model_validate(event)
 
         self.session: Session = Session.get(params.session_id)
         self.interpretation: Interpretation = Interpretation.get(params.interpretation_id)
+        self.interpretation.worker_channel_name = self.channel_name
+        self.interpretation.save()
+
+        self.controllers_group_name: str = HLAToolConsumer.channel_group_name(
+            self.session
+        )
+
+        self.curr_step: int = 0
 
         self.hla_alg: HLAAlgorithm = HLAAlgorithm()  # FIXME we need to customize this
 
@@ -264,21 +298,29 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         # Signal back to the caller that we're starting:
         async_to_sync(self.channel_layer.group_send)(
-            "hla_controllers",
+            self.controllers_group_name,
             {
                 "type": "hla_controllers.worker_started_run",
-                "worker_channel_name": self.channel_name,  # FIXME we need to set up a group for each session probably, that way all open tabs will be notified
+                "worker_channel_name": self.channel_name,
             }
         )
 
-        # FIXME this whole chunk belongs in another method so it can also
-        # be called from continue_interpretation
+        self.do_a_step()
+
+    def do_a_step(self):
         try:
             match_details = tuple[tuple[int, ...], int, tuple[str, str]] = self.alg_stepper.next()
         except StopIteration:
-            # Job is actually finished; do the cleanup
-            # FIXME fill this in
-            pass
+            # Job is actually finished; do the bookkeeping.
+            self.interpretation.status = Interpretation.COMPLETE
+            self.interpretation.save()
+
+            # Signal back to the caller that the interpretation is done:
+            async_to_sync(self.channel_layer.group_send)(
+                self.controllers_group_name,
+                {"type": "hla_controllers.progress_reported"}
+            )
+            return
 
         seq_bin: tuple[int, ...] = match_details[0]
         allele_pair: tuple[str, str] = match_details[2]
@@ -290,7 +332,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         # Signal back to the caller that we've got a result:
         async_to_sync(self.channel_layer.group_send)(
-            "hla_controllers",
+            HLAToolConsumer.channel_ "hla_controllers",
             {"type": "hla_controllers.progress_reported"}
         )
 

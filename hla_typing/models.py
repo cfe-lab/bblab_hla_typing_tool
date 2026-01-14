@@ -21,7 +21,7 @@ class Run(models.Model):
     or a batch job.
     """
 
-    session = models.ForeignKey(Session, on_delete=models.CASCADE)
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, unique=True)
 
 
 class Interpretation(models.Model):
@@ -50,6 +50,8 @@ class Interpretation(models.Model):
     }
 
     run = models.ForeignKey(Run, on_delete=models.CASCADE, related_name="interpretations")
+    worker_channel_name = models.CharField(max_length=500)
+
     name = models.CharField(max_length=100)
     status = models.CharField(max_length=10, choices=STATUSES, default=PENDING)
 
