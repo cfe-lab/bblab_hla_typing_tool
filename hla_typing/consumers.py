@@ -14,11 +14,12 @@ from django.db import transaction
 
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
 from hla_algorithm.models import HLAInterpretation, HLASequence, HLAStandard, HLAStandardMatch
+from hla_algorithm.models import MatchingAllelePair
 from hla_algorithm.utils import HLA_LOCUS, EXON_NAME, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
 from .bblab_lib import HLAInterpretationRow, pair_exons
-from .models import Interpretation, MatchingAllelePair, Run
+from .models import Interpretation, DbMatchingAllelePair, Run
 
 # A message that we want to send through the websocket from the frontend can be:
 # - start a batch job
@@ -84,7 +85,7 @@ class HLAToolConsumer(WebsocketConsumer):
 
     def assign_interpretation_to_worker(self, interp: Interpretation):
         async_to_sync(self.channel_layer.send)(
-            "hla-worker",
+            "hla_worker",
             {
                 "type": "start_interpretation",
                 "session_id": self.session.id,
@@ -98,8 +99,8 @@ class HLAToolConsumer(WebsocketConsumer):
         )
 
         if received.instruction == "cancel":
-            async_to_sync(self.channel_layer.send)(
-                "hla-worker",
+            async_to_sync(self.channel_layer.group_send)(
+                "hla_worker",
                 {
                     "type": "cancel",
                     "id": self.scope["session"].id,
@@ -162,12 +163,13 @@ class HLAToolConsumer(WebsocketConsumer):
             # Kick off the job:
             self.assign_interpretation_to_worker(self.interpretations[0])
 
-    def worker_started_run(self, event) -> None:
+    def worker_started_interpretation(self, event) -> None:
         # Information we expect back from the worker:
         # - the worker's channel name
         self.worker_channel_name = event["worker_channel_name"]
 
-        # Note: if this message is dropped, we can just confirm it by checking that the interp is now running
+        # Note: if this message is dropped, we can just confirm it by checking
+        # that the interpretation is now running.
 
         # Report back the unmatched sequences:
         self.send_json({"status": "job started"})
@@ -187,12 +189,10 @@ class HLAToolConsumer(WebsocketConsumer):
         # We go to the DB to find out the details.
 
         current_interp: Interpretation = (
-            self.interpretations[self.current_interp_idx].refresh()
+            self.interpretations[self.current_interp_idx].refresh_from_db()
         )
 
         if current_interp.status == Interpretation.RUNNING and self.mode == "single_sequence":
-            matching_allele_pairs: list[MatchingAllelePair] = current_interp.matching_allele_pairs.all()
-
             self.send_json(
                 {
                     "status": "running",
@@ -208,15 +208,6 @@ class HLAToolConsumer(WebsocketConsumer):
                         for map in current_interp.matching_allele_pairs.all()
                     ]
                 }
-            )
-
-            # Tell the worker to continue.
-            async_to_sync(self.channel_layer.send)(
-                "hla-worker",
-                {
-                    "type": "continue_interpretation",
-                    "id": self.scope["session"].id,
-                },
             )
 
         elif current_interp.status == Interpretation.COMPLETE:
@@ -254,9 +245,6 @@ class StartInterpretationEvent(BaseModel):
 
 
 class HLAToolWorkerConsumer(SyncConsumer):
-
-    def cancel(self, event) -> None:
-        raise StopConsumer()
 
     def start_interpretation(self, event) -> None:
         params: StartInterpretationEvent = StartInterpretationEvent.model_validate(event)
@@ -300,42 +288,43 @@ class HLAToolWorkerConsumer(SyncConsumer):
         async_to_sync(self.channel_layer.group_send)(
             self.controllers_group_name,
             {
-                "type": "hla_controllers.worker_started_run",
+                "type": "hla_controllers.worker_started_interpretation",
                 "worker_channel_name": self.channel_name,
             }
         )
 
-        self.do_a_step()
+        self.interpretation.status = self.interpretation.RUNNING
+        self.interpretation.save()
 
-    def do_a_step(self):
-        try:
-            match_details = tuple[tuple[int, ...], int, tuple[str, str]] = self.alg_stepper.next()
-        except StopIteration:
-            # Job is actually finished; do the bookkeeping.
-            self.interpretation.status = Interpretation.COMPLETE
-            self.interpretation.save()
+        for match_details in self.alg_stepper:
+            # Check that the job wasn't cancelled:
+            try:
+                self.interpretation.refresh_from_db()
+                if self.interpretation.status == self.interpretation.CANCELLED:
+                    raise StopConsumer()
+            except Interpretation.DoesNotExist:  # maybe the session closed
+                raise StopConsumer()
 
-            # Signal back to the caller that the interpretation is done:
+            seq_bin: tuple[int, ...] = match_details[0]
+            allele_pair: tuple[str, str] = match_details[2]
+            self.interpretation.matching_allele_pairs.create(
+                allele_1=allele_pair[0],
+                allele_2=allele_pair[1],
+                sequence=bin2nuc(seq_bin),
+            )
+
+            # Signal back to the controllers that we've got a result:
             async_to_sync(self.channel_layer.group_send)(
-                self.controllers_group_name,
+                HLAToolConsumer.channel_group_name(self.session),
                 {"type": "hla_controllers.progress_reported"}
             )
-            return
 
-        seq_bin: tuple[int, ...] = match_details[0]
-        allele_pair: tuple[str, str] = match_details[2]
-        self.interpretation.matching_allele_pairs.create(
-            allele_1=allele_pair[0],
-            allele_2=allele_pair[1],
-            sequence=bin2nuc(seq_bin),
-        )
+        # Job is actually finished; do the bookkeeping.
+        self.interpretation.status = Interpretation.COMPLETE
+        self.interpretation.save()
 
-        # Signal back to the caller that we've got a result:
+        # Signal back to the caller that the interpretation is done:
         async_to_sync(self.channel_layer.group_send)(
-            HLAToolConsumer.channel_ "hla_controllers",
+            self.controllers_group_name,
             {"type": "hla_controllers.progress_reported"}
         )
-
-
-    def continue_interpretation(self, event):
-        pass

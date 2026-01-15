@@ -31,6 +31,7 @@ class Interpretation(models.Model):
     PENDING: str = "PENDING"
     COMPLETE: str = "COMPLETE"
     FAILED: str = "FAILED"
+
     STATUSES: dict[str, str] = {
         RUNNING: "running",
         CANCELLED: "cancelled",
@@ -49,18 +50,22 @@ class Interpretation(models.Model):
         C: "C",
     }
 
-    run = models.ForeignKey(Run, on_delete=models.CASCADE, related_name="interpretations")
+    run = models.ForeignKey(
+        Run, on_delete=models.CASCADE, related_name="interpretations"
+    )
     worker_channel_name = models.CharField(max_length=500)
 
     name = models.CharField(max_length=100)
-    status = models.CharField(max_length=10, choices=STATUSES, default=PENDING)
+    status = models.CharField(max_length=20, choices=STATUSES, default=PENDING)
 
     exon2 = models.CharField(max_length=500)
     intron = models.CharField(max_length=1000)
     exon3 = models.CharField(max_length=500)
     locus = models.CharField(max_length=1, choices=LOCI)
 
-    mismatch_tolerance = models.PositiveIntegerField(default=0)  # "positive" is a misnomer
+    mismatch_tolerance = models.PositiveIntegerField(
+        default=0
+    )  # "positive" is a misnomer
 
     def get_hla_sequence(self) -> HLASequence:
         return HLASequence(
@@ -104,7 +109,7 @@ class Interpretation(models.Model):
         )
 
 
-class MatchingAllelePair(models.Model):
+class DbMatchingAllelePair(models.Model):
     """
     Represents an HLA allele pair that matches our sequence.
 
