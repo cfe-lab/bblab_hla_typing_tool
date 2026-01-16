@@ -22,6 +22,7 @@ class Run(models.Model):
     """
 
     session = models.ForeignKey(Session, on_delete=models.CASCADE, unique=True)
+    worker_channel_name = models.CharField(max_length=500, default="")
 
 
 class Interpretation(models.Model):
@@ -53,8 +54,8 @@ class Interpretation(models.Model):
     run = models.ForeignKey(
         Run, on_delete=models.CASCADE, related_name="interpretations"
     )
-    worker_channel_name = models.CharField(max_length=500)
 
+    index = models.PositiveIntegerField()
     name = models.CharField(max_length=100)
     status = models.CharField(max_length=20, choices=STATUSES, default=PENDING)
 

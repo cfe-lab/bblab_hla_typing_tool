@@ -1,6 +1,6 @@
 import json
 from io import StringIO
-from typing import Generator, Literal, Optional, Self, cast
+from typing import Generator, Iterable, Literal, Optional, Self, cast
 
 import Bio
 from asgiref.sync import async_to_sync
@@ -13,8 +13,13 @@ from django.contrib.sessions.models import Session
 from django.db import transaction
 
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
-from hla_algorithm.models import HLAInterpretation, HLASequence, HLAStandard, HLAStandardMatch
-from hla_algorithm.models import MatchingAllelePair
+from hla_algorithm.models import (
+    HLAInterpretation,
+    HLASequence,
+    HLAStandard,
+    HLAStandardMatch,
+    MatchingAllelePair,
+)
 from hla_algorithm.utils import HLA_LOCUS, EXON_NAME, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
@@ -83,13 +88,13 @@ class HLAToolConsumer(WebsocketConsumer):
             self.channel_name,
         )
 
-    def assign_interpretation_to_worker(self, interp: Interpretation):
+    def assign_run_to_worker(self, run: Run):
         async_to_sync(self.channel_layer.send)(
             "hla_worker",
             {
-                "type": "start_interpretation",
+                "type": "start_run",
                 "session_id": self.session.id,
-                "interpretation_id": interp.id,
+                "run_id": run.id,
             },
         )
 
@@ -105,6 +110,13 @@ class HLAToolConsumer(WebsocketConsumer):
                     "type": "cancel",
                     "id": self.scope["session"].id,
                 },
+            )
+            self.run.delete()
+            self.run = None
+
+            async_to_sync(self.channel_layer.group_send)(
+                self.channel_group_name(self.session),
+                {"type": "hla_controllers.run_cancelled"},
             )
 
         elif received.instruction in ("batch", "single_sequence"):
@@ -138,19 +150,18 @@ class HLAToolConsumer(WebsocketConsumer):
             )
 
             self.interpretations: list[Interpretation] = []
-            for input_seq in sequences:
+            for idx, input_seq in enumerate(sequences):
                 self.interpretations.append(
                     self.run.interpretations.create(
-                    name=input_seq.name,
-                    status="pending",
-                    exon2=input_seq.two,
-                    intron=input_seq.intron,
-                    exon3=input_seq.three,
-                    locus=received.locus,
+                        index=idx,
+                        name=input_seq.name,
+                        status="pending",
+                        exon2=input_seq.two,
+                        intron=input_seq.intron,
+                        exon3=input_seq.three,
+                        locus=received.locus,
+                    )
                 )
-            )
-
-            self.current_interp_idx: int = 0
 
             # Report back the unmatched sequences:
             self.send_json(
@@ -161,76 +172,88 @@ class HLAToolConsumer(WebsocketConsumer):
             )
 
             # Kick off the job:
-            self.assign_interpretation_to_worker(self.interpretations[0])
+            self.assign_run_to_worker(self.run)
+            async_to_sync(self.channel_layer.group_send)(
+                self.channel_group_name(self.session),
+                {"type": "hla_controllers.run_started"},
+            )
 
-    def worker_started_interpretation(self, event) -> None:
+    def run_started(self, event) -> None:
+        pass
+
+    def run_cancelled(self, event) -> None:
+        pass
+
+    def worker_started_run(self, event) -> None:
         # Information we expect back from the worker:
         # - the worker's channel name
         self.worker_channel_name = event["worker_channel_name"]
 
         # Note: if this message is dropped, we can just confirm it by checking
         # that the interpretation is now running.
-
-        # Report back the unmatched sequences:
         self.send_json({"status": "job started"})
-
-    def continue_run(self) -> None:
-        self.current_interp_idx += 1
-        if self.current_interp_idx > len(self.interpretations):
-            # We've finished all of the interpretations; notify the frontend.
-            self.send_json({"status": "run_completed"})
-            return
-
-        self.assign_interpretation_to_worker(self.interpretations[self.current_interp_idx])
 
     def progress_reported(self, event):
         # The worker reports that something has happened: a matching allele pair
         # was found, or the interpretation has completed, or maybe a failure.
         # We go to the DB to find out the details.
 
-        current_interp: Interpretation = (
-            self.interpretations[self.current_interp_idx].refresh_from_db()
-        )
+        if self.mode == "single_sequence":
+            current_interp: Interpretation = self.run.interpretations.first()
 
-        if current_interp.status == Interpretation.RUNNING and self.mode == "single_sequence":
+            if current_interp.status == Interpretation.RUNNING:
+                self.send_json(
+                    {
+                        "status": "match_found",
+                        "matches": [
+                            {
+                                "allele_1": map.allele_1,
+                                "allele_2": map.allele_2,
+                                "sequence": map.sequence,
+                                "mismatches": [
+                                    mm.model_dump() for mm in map.mismatches.all()
+                                ],
+                            }
+                            for map in current_interp.matching_allele_pairs.all()
+                        ]
+                    }
+                )
+            elif current_interp.status == Interpretation.COMPLETE:
+                self.send_json(
+                    {
+                        "status": "single_sequence_run_completed",
+                        "result": HLAInterpretationRow.summary_row(
+                            current_interp.build_interpretation()
+                        ).model_dump()
+                    }
+                )
+            elif current_interp.status == Interpretation.FAILED:
+                self.send_json(
+                    {
+                        "status": "interpretation_failed",
+                    }  # do we have any other details that we could send?  maybe pack it into the event
+                )
+            else:  # cancelled or pending
+                pass
+
+        else:  # this is a batch job
+            finished_results: list[HLAInterpretation] = []
+            finished_interpretations: Iterable[Interpretation] = (
+                self.run.interpretations.filter(
+                    status=Interpretation.COMPLETE
+                ).order_by("index")
+            )
+            for interp in finished_interpretations:
+                finished_results.append(interp.build_interpretation())
             self.send_json(
                 {
-                    "status": "running",
-                    "matches": [
-                        {
-                            "allele_1": map.allele_1,
-                            "allele_2": map.allele_2,
-                            "sequence": map.sequence,
-                            "mismatches": [
-                                mm.model_dump() for mm in map.mismatches.all()
-                            ],
-                        }
-                        for map in current_interp.matching_allele_pairs.all()
-                    ]
+                    "status": "batch_interpretation_completed",
+                    "results": [
+                        HLAInterpretationRow.summary_row(result).model_dump()
+                        for result in finished_results
+                    ],
                 }
             )
-
-        elif current_interp.status == Interpretation.COMPLETE:
-            self.send_json(
-                {
-                    "status": "interpretation_completed",
-                    "result": HLAInterpretationRow.summary_row(
-                        current_interp.build_interpretation()
-                    ).model_dump()
-                }
-            )
-            self.continue_run()
-
-        elif current_interp.status == Interpretation.FAILED:
-            self.send_json(
-                {
-                    "status": "interpretation_failed",
-                }  # do we have any other details that we could send?  maybe pack it into the event
-            )
-
-        else:  # cancelled or pending
-            pass  # is this a failure?  why did we trigger this on a cancelled/pending job?
-
 
 
 # Types of messages the worker might get:
@@ -276,7 +299,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
             self.hla_alg.hla_standards[locus],  # FIXME do we want to tweak the mismatch threshold here?
         )
 
-        self.alg_stepper: Generator[tuple[tuple[int, ...], int, tuple[str, str]], None, None] = (
+        self.alg_stepper: Generator[MatchingAllelePair, None, None] = (
             self.hla_alg.combine_standards_stepper(
                 self.matching_standards,
                 self.sequence.sequence_for_interpretation,
@@ -288,7 +311,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
         async_to_sync(self.channel_layer.group_send)(
             self.controllers_group_name,
             {
-                "type": "hla_controllers.worker_started_interpretation",
+                "type": "hla_controllers.worker_started_run",
                 "worker_channel_name": self.channel_name,
             }
         )
@@ -305,12 +328,10 @@ class HLAToolWorkerConsumer(SyncConsumer):
             except Interpretation.DoesNotExist:  # maybe the session closed
                 raise StopConsumer()
 
-            seq_bin: tuple[int, ...] = match_details[0]
-            allele_pair: tuple[str, str] = match_details[2]
             self.interpretation.matching_allele_pairs.create(
-                allele_1=allele_pair[0],
-                allele_2=allele_pair[1],
-                sequence=bin2nuc(seq_bin),
+                allele_1=match_details.allele_1,
+                allele_2=match_details.allele_2,
+                sequence=bin2nuc(match_details.standard_bin),
             )
 
             # Signal back to the controllers that we've got a result:
