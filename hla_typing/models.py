@@ -20,22 +20,36 @@ class Run(models.Model):
     This can represent a single HLA interpretation on a single sequence,
     or a batch job.
     """
+    BATCH: str = "batch"
+    SINGLE_SEQUENCE: str = "single_sequence"
+    JOB_TYPES: dict[str, str] = {
+        BATCH: "batch",
+        SINGLE_SEQUENCE: "single sequence",
+    }
 
     session = models.ForeignKey(Session, on_delete=models.CASCADE, unique=True)
+
+    creation_time = models.DateTimeField(auto_now_add=True)
+
     worker_channel_name = models.CharField(max_length=500, default="")
+    mode = models.CharField(max_length=20, choices=JOB_TYPES, default=SINGLE_SEQUENCE)
+
+    def currently_running(self) -> Optional[Interpretation]:
+        """
+        Get the currently-running Interpretation if there is one.
+        """
+        return self.interpretations.filter(status=Interpretation.RUNNING).first()
 
 
 class Interpretation(models.Model):
     # These are job statuses:
     RUNNING: str = "RUNNING"
-    CANCELLED: str = "CANCELLED"
     PENDING: str = "PENDING"
     COMPLETE: str = "COMPLETE"
     FAILED: str = "FAILED"
 
     STATUSES: dict[str, str] = {
         RUNNING: "running",
-        CANCELLED: "cancelled",
         PENDING: "pending",
         COMPLETE: "complete",
         FAILED: "failed",
@@ -54,6 +68,9 @@ class Interpretation(models.Model):
     run = models.ForeignKey(
         Run, on_delete=models.CASCADE, related_name="interpretations"
     )
+
+    start_time = models.DateTimeField(null=True)
+    end_time = models.DateTimeField(null=True)
 
     index = models.PositiveIntegerField()
     name = models.CharField(max_length=100)
@@ -123,6 +140,8 @@ class DbMatchingAllelePair(models.Model):
         on_delete=models.CASCADE,
         related_name="matching_allele_pairs",
     )
+
+    found_at = models.DateTimeField(auto_now_add=True)
 
     allele_1 = models.CharField(max_length=100)
     allele_2 = models.CharField(max_length=100)

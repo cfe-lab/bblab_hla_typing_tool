@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from io import StringIO
 from typing import Generator, Iterable, Literal, Optional, Self, cast
 
@@ -79,6 +80,7 @@ class HLAToolConsumer(WebsocketConsumer):
         self.run: Optional[Run] = None
         try:
             self.run = Run.objects.get(session=self.session)
+            self.report_status()
         except Run.DoesNotExist:
             pass
 
@@ -120,11 +122,12 @@ class HLAToolConsumer(WebsocketConsumer):
             )
 
         elif received.instruction in ("batch", "single_sequence"):
-            self.mode: Literal["batch", "single_sequence"] = received.instruction
-
             # Load up the database, then send a message to the worker to get
             # started.
-            self.run: Run = Run(session=self.scope["session"])
+            self.run: Run = Run(
+                session=self.scope["session"],
+                mode=received.instruction(),
+            )
             self.run.save()
 
             # FIXME we should make this configurable
@@ -193,18 +196,24 @@ class HLAToolConsumer(WebsocketConsumer):
         # that the interpretation is now running.
         self.send_json({"status": "job started"})
 
-    def progress_reported(self, event):
-        # The worker reports that something has happened: a matching allele pair
-        # was found, or the interpretation has completed, or maybe a failure.
-        # We go to the DB to find out the details.
+    def report_status(self):
+        """
+        Report the current status of the Run to the websocket.
+        """
+        try:
+            self.run.refresh_from_db()
+        except Run.DoesNotExist:
+            self.run = None
+            self.send_json({"status": "run_cancelled"})
+            return
 
-        if self.mode == "single_sequence":
+        if self.run.mode == self.run.SINGLE_SEQUENCE:
             current_interp: Interpretation = self.run.interpretations.first()
 
             if current_interp.status == Interpretation.RUNNING:
                 self.send_json(
                     {
-                        "status": "match_found",
+                        "status": "single_sequence_run_in_progress",
                         "matches": [
                             {
                                 "allele_1": map.allele_1,
@@ -213,9 +222,11 @@ class HLAToolConsumer(WebsocketConsumer):
                                 "mismatches": [
                                     mm.model_dump() for mm in map.mismatches.all()
                                 ],
+                                "time_found": map.found_at,
                             }
                             for map in current_interp.matching_allele_pairs.all()
-                        ]
+                        ],
+                        "start_time": current_interp.start_time,
                     }
                 )
             elif current_interp.status == Interpretation.COMPLETE:
@@ -224,7 +235,9 @@ class HLAToolConsumer(WebsocketConsumer):
                         "status": "single_sequence_run_completed",
                         "result": HLAInterpretationRow.summary_row(
                             current_interp.build_interpretation()
-                        ).model_dump()
+                        ).model_dump(),
+                        "start_time": current_interp.start_time,
+                        "end_time": current_interp.end_time,
                     }
                 )
             elif current_interp.status == Interpretation.FAILED:
@@ -237,23 +250,68 @@ class HLAToolConsumer(WebsocketConsumer):
                 pass
 
         else:  # this is a batch job
-            finished_results: list[HLAInterpretation] = []
-            finished_interpretations: Iterable[Interpretation] = (
-                self.run.interpretations.filter(
-                    status=Interpretation.COMPLETE
-                ).order_by("index")
-            )
-            for interp in finished_interpretations:
-                finished_results.append(interp.build_interpretation())
+            completed_interpretations: list[Interpretation] = []
+            failed_interpretations: list[Interpretation] = []
+            running_interpretations: list[Interpretation] = []
+            pending_interpretations: list[Interpretation] = []
+
+            for interp in self.run.interpretations.order_by("index"):
+                if interp.status == Interpretation.COMPLETE:
+                    completed_interpretations.append(interp)
+                elif interp.status == Interpretation.FAILED:
+                    failed_interpretations.append(interp)
+                elif interp.status == Interpretation.RUNNING:
+                    running_interpretations.append(interp)
+                elif interp.status == Interpretation.PENDING:
+                    pending_interpretations.append(interp)
+
+            completed_or_running: str = "completed"
+            if len(running_interpretations) + len(pending_interpretations) > 0:
+                completed_or_running = "running"
+            status: str = f"batch_interpretation_{completed_or_running}"
             self.send_json(
                 {
-                    "status": "batch_interpretation_completed",
-                    "results": [
-                        HLAInterpretationRow.summary_row(result).model_dump()
-                        for result in finished_results
+                    "status": status,
+                    "currently_running": [
+                        {
+                            "name": interp.name,
+                            "start_time": interp.start_time,
+                        }
+                        for interp in running_interpretations
                     ],
+                    "completed_results": [
+                        {
+                            "result": HLAInterpretationRow.summary_row(
+                                interp.build_interpretation()
+                            ).model_dump(),
+                            "start_time": interp.start_time,
+                            "end_time": interp.end_time,
+                        }
+                        for interp in completed_interpretations
+                    ],
+                    "failed_results": [
+                        {
+                            "name": interp.name,
+                            "start_time": interp.start_time,
+                            "end_time": interp.end_time,
+                        }
+                        for interp in failed_interpretations
+                    ],
+                    "pending_results": [interp.name for interp in pending_interpretations],
                 }
             )
+
+    def progress_reported(self, event):
+        """
+        Report (from the worker) that something has happened.
+
+        This may be:
+        - a matching allele pair was found;
+        - the interpretation has completed; or
+        - a failure.
+        Details will be fetched from the database.
+        """
+        self.report_status()
 
 
 # Types of messages the worker might get:
@@ -317,6 +375,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
         )
 
         self.interpretation.status = self.interpretation.RUNNING
+        self.interpretation.start_time = datetime.now()
         self.interpretation.save()
 
         for match_details in self.alg_stepper:
@@ -342,6 +401,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         # Job is actually finished; do the bookkeeping.
         self.interpretation.status = Interpretation.COMPLETE
+        self.interpretation.end_time = datetime.now()
         self.interpretation.save()
 
         # Signal back to the caller that the interpretation is done:
