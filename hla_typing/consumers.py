@@ -66,6 +66,18 @@ class HLAToolConsumer(WebsocketConsumer):
     def channel_group_name(session: Session) -> str:
         return f"hla_tool_{session.id}"
 
+    def get_run_and_report_status(self):
+        """
+        Attach to the existing run to this session if there is one.
+
+        :param self: Description
+        """
+        try:
+            self.run = Run.objects.get(session=self.session)
+            self.report_status()
+        except Run.DoesNotExist:
+            pass
+
     def connect(self):
         self.accept()
         self.session: Session = self.scope["session"]
@@ -78,11 +90,7 @@ class HLAToolConsumer(WebsocketConsumer):
         # is a second tab/window opened, or if the user has navigated away
         # and then back:
         self.run: Optional[Run] = None
-        try:
-            self.run = Run.objects.get(session=self.session)
-            self.report_status()
-        except Run.DoesNotExist:
-            pass
+        self.get_run_and_report_status()
 
     def disconnect(self, close_code):
         async_to_sync(self.channel_layer.group_discard)(
@@ -106,22 +114,21 @@ class HLAToolConsumer(WebsocketConsumer):
         )
 
         if received.instruction == "cancel":
-            async_to_sync(self.channel_layer.group_send)(
-                "hla_worker",
-                {
-                    "type": "cancel",
-                    "id": self.scope["session"].id,
-                },
-            )
-            self.run.delete()
-            self.run = None
-
+            self.run.cancelled = True
+            self.run.save()
             async_to_sync(self.channel_layer.group_send)(
                 self.channel_group_name(self.session),
                 {"type": "hla_controllers.run_cancelled"},
             )
 
         elif received.instruction in ("batch", "single_sequence"):
+            if self.run is not None:
+                if not self.run.cancelled and not self.run.is_complete():
+                    self.send_json({"status": "run_still_in_progress"})
+                    return
+                # Having reached here, we know that the run is complete.
+                self.run.delete()
+
             # Load up the database, then send a message to the worker to get
             # started.
             self.run: Run = Run(
@@ -148,9 +155,8 @@ class HLAToolConsumer(WebsocketConsumer):
                 loaded_standards.standards[received.locus][example_standard_names[received.locus]],
             )
 
-            self.unmatched_sequences: list[str] = list(
-                unmatched[received.locus].keys()
-            )
+            for unmatched_seq in sorted(unmatched[received.locus].keys()):
+                self.run.unmatched_sequences.create(name=unmatched_seq)
 
             self.interpretations: list[Interpretation] = []
             for idx, input_seq in enumerate(sequences):
@@ -167,12 +173,7 @@ class HLAToolConsumer(WebsocketConsumer):
                 )
 
             # Report back the unmatched sequences:
-            self.send_json(
-                {
-                    "status": "starting job",
-                    "unmatched": list(unmatched[received.locus].keys()),
-                },
-            )
+            self.send_json({"status": "starting job"})
 
             # Kick off the job:
             self.assign_run_to_worker(self.run)
@@ -182,10 +183,11 @@ class HLAToolConsumer(WebsocketConsumer):
             )
 
     def run_started(self, event) -> None:
-        pass
+        self.get_run_and_report_status()
 
     def run_cancelled(self, event) -> None:
-        pass
+        self.run.refresh_from_db()
+        self.send_json({"status": "run cancelled"})
 
     def worker_started_run(self, event) -> None:
         # Information we expect back from the worker:
@@ -206,6 +208,9 @@ class HLAToolConsumer(WebsocketConsumer):
             self.run = None
             self.send_json({"status": "run_cancelled"})
             return
+
+        # FIXME add handling for the case where the run is cancelled; what
+        # do we report back in that case?
 
         if self.run.mode == self.run.SINGLE_SEQUENCE:
             current_interp: Interpretation = self.run.interpretations.first()
@@ -255,6 +260,7 @@ class HLAToolConsumer(WebsocketConsumer):
             running_interpretations: list[Interpretation] = []
             pending_interpretations: list[Interpretation] = []
 
+            # FIXME add handling for stopped interpretations
             for interp in self.run.interpretations.order_by("index"):
                 if interp.status == Interpretation.COMPLETE:
                     completed_interpretations.append(interp)
@@ -298,6 +304,7 @@ class HLAToolConsumer(WebsocketConsumer):
                         for interp in failed_interpretations
                     ],
                     "pending_results": [interp.name for interp in pending_interpretations],
+                    "unmatched_sequences": sorted(ums.name for ums in self.run.unmatched_sequences.all()),
                 }
             )
 
@@ -382,8 +389,6 @@ class HLAToolWorkerConsumer(SyncConsumer):
             # Check that the job wasn't cancelled:
             try:
                 self.interpretation.refresh_from_db()
-                if self.interpretation.status == self.interpretation.CANCELLED:
-                    raise StopConsumer()
             except Interpretation.DoesNotExist:  # maybe the session closed
                 raise StopConsumer()
 
@@ -393,11 +398,18 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 sequence=bin2nuc(match_details.standard_bin),
             )
 
-            # Signal back to the controllers that we've got a result:
-            async_to_sync(self.channel_layer.group_send)(
-                HLAToolConsumer.channel_group_name(self.session),
-                {"type": "hla_controllers.progress_reported"}
-            )
+            if self.interpretation.run.cancelled:
+                self.interpretation.status = self.interpretation.STOPPED
+                self.interpretation.end_time = datetime.now()
+                self.interpretation.save()
+                raise StopConsumer()
+
+            else:
+                # Signal back to the controllers that we've got a result:
+                async_to_sync(self.channel_layer.group_send)(
+                    HLAToolConsumer.channel_group_name(self.session),
+                    {"type": "hla_controllers.progress_reported"}
+                )
 
         # Job is actually finished; do the bookkeeping.
         self.interpretation.status = Interpretation.COMPLETE

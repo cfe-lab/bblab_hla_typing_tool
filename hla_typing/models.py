@@ -1,16 +1,16 @@
-from typing import cast
+from typing import Optional, cast
 
 from django.contrib.sessions.models import Session
 from django.core.validators import MinValueValidator
 from django.db import models
-from easyhla.easyhla import HLAAlgorithm, HLAInterpretation
-from easyhla.models import (
+from hla_algorithm.hla_algorithm import HLAAlgorithm, HLAInterpretation
+from hla_algorithm.models import (
     HLACombinedStandard,
     HLAMatchDetails,
     HLAMismatch,
     HLASequence,
 )
-from easyhla.utils import HLA_LOCUS, nuc2bin
+from hla_algorithm.utils import HLA_LOCUS, nuc2bin
 
 
 class Run(models.Model):
@@ -20,6 +20,7 @@ class Run(models.Model):
     This can represent a single HLA interpretation on a single sequence,
     or a batch job.
     """
+
     BATCH: str = "batch"
     SINGLE_SEQUENCE: str = "single_sequence"
     JOB_TYPES: dict[str, str] = {
@@ -34,11 +35,33 @@ class Run(models.Model):
     worker_channel_name = models.CharField(max_length=500, default="")
     mode = models.CharField(max_length=20, choices=JOB_TYPES, default=SINGLE_SEQUENCE)
 
-    def currently_running(self) -> Optional[Interpretation]:
+    cancelled = models.BooleanField(null=False, default=False)
+
+    def currently_running(self) -> Optional["Interpretation"]:
         """
         Get the currently-running Interpretation if there is one.
         """
         return self.interpretations.filter(status=Interpretation.RUNNING).first()
+
+    def is_complete(self) -> bool:
+        return all(
+            interp.status
+            in (
+                Interpretation.COMPLETE,
+                Interpretation.FAILED,
+                Interpretation.STOPPED,
+            )
+            for interp in self.run.interpretations.all()
+        )
+
+
+class UnmatchedSequence(models.Model):
+    """
+    Represents an unmatched uploaded sequence.
+    """
+
+    run = models.ForeignKey(Run, related_name="unmatched_sequences")
+    name = models.CharField(max_length=100)
 
 
 class Interpretation(models.Model):
@@ -47,12 +70,14 @@ class Interpretation(models.Model):
     PENDING: str = "PENDING"
     COMPLETE: str = "COMPLETE"
     FAILED: str = "FAILED"
+    STOPPED: str = "STOPPED"
 
     STATUSES: dict[str, str] = {
         RUNNING: "running",
         PENDING: "pending",
         COMPLETE: "complete",
         FAILED: "failed",
+        STOPPED: "stopped",
     }
 
     # Possible values for the locus of the sequence:
