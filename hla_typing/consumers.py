@@ -114,63 +114,81 @@ class HLAToolConsumer(WebsocketConsumer):
         )
 
         if received.instruction == "cancel":
-            self.run.cancelled = True
-            self.run.save()
-            async_to_sync(self.channel_layer.group_send)(
-                self.channel_group_name(self.session),
-                {"type": "hla_controllers.run_cancelled"},
-            )
+            if self.run is None:
+                pass
+            else:
+                run_cancelled: bool = False
+                with transaction.atomic():
+                    try:
+                        self.run.refresh_from_db()
+                    except Run.DoesNotExist:
+                        pass
+                    if not self.run.is_complete() and not self.run.cancelled:
+                        run_cancelled = True
+                        self.run.cancelled = True
+                        self.run.save()
+
+                if run_cancelled:
+                    async_to_sync(self.channel_layer.group_send)(
+                        self.channel_group_name(self.session),
+                        {"type": "hla_controllers.run_cancelled"},
+                    )
 
         elif received.instruction in ("batch", "single_sequence"):
-            if self.run is not None:
-                if not self.run.cancelled and not self.run.is_complete():
-                    self.send_json({"status": "run_still_in_progress"})
-                    return
-                # Having reached here, we know that the run is complete.
-                self.run.delete()
+            with transaction.atomic():
+                if self.run is not None:
+                    try:
+                        self.run.refresh_from_db()
+                    except Run.DoesNotExist:
+                        pass
+                    if not self.run.cancelled and not self.run.is_complete():
+                        self.send_json({"status": "run_still_in_progress"})
+                        return
+                    # Having reached here, we know that the run is complete.
+                    self.run.delete()
 
-            # Load up the database, then send a message to the worker to get
-            # started.
-            self.run: Run = Run(
-                session=self.scope["session"],
-                mode=received.instruction(),
-            )
-            self.run.save()
-
-            # FIXME we should make this configurable
-            loaded_standards: LoadedStandards = (
-                HLAAlgorithm.load_default_hla_standards()
-            )
-            example_standard_names: dict[HLA_LOCUS, str] = {
-                "A": sorted(loaded_standards.standards["A"].keys())[0],
-                "B": sorted(loaded_standards.standards["B"].keys())[0],
-                "C": sorted(loaded_standards.standards["C"].keys())[0],
-            }
-
-            sequences: list[HLASequence]
-            unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
-            sequences, unmatched = pair_exons(
-                Bio.SeqIO.parse(StringIO(received.input_fasta), "fasta"),
-                received.locus,
-                loaded_standards.standards[received.locus][example_standard_names[received.locus]],
-            )
-
-            for unmatched_seq in sorted(unmatched[received.locus].keys()):
-                self.run.unmatched_sequences.create(name=unmatched_seq)
-
-            self.interpretations: list[Interpretation] = []
-            for idx, input_seq in enumerate(sequences):
-                self.interpretations.append(
-                    self.run.interpretations.create(
-                        index=idx,
-                        name=input_seq.name,
-                        status="pending",
-                        exon2=input_seq.two,
-                        intron=input_seq.intron,
-                        exon3=input_seq.three,
-                        locus=received.locus,
-                    )
+                # Load up the database, then send a message to the worker to get
+                # started.
+                self.run: Run = Run(
+                    session=self.scope["session"],
+                    mode=received.instruction(),
                 )
+                self.run.save()
+
+                # FIXME we should make this configurable
+                loaded_standards: LoadedStandards = (
+                    HLAAlgorithm.load_default_hla_standards()
+                )
+                example_standard_names: dict[HLA_LOCUS, str] = {
+                    "A": sorted(loaded_standards.standards["A"].keys())[0],
+                    "B": sorted(loaded_standards.standards["B"].keys())[0],
+                    "C": sorted(loaded_standards.standards["C"].keys())[0],
+                }
+
+                sequences: list[HLASequence]
+                unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
+                sequences, unmatched = pair_exons(
+                    Bio.SeqIO.parse(StringIO(received.input_fasta), "fasta"),
+                    received.locus,
+                    loaded_standards.standards[received.locus][example_standard_names[received.locus]],
+                )
+
+                for unmatched_seq in sorted(unmatched[received.locus].keys()):
+                    self.run.unmatched_sequences.create(name=unmatched_seq)
+
+                self.interpretations: list[Interpretation] = []
+                for idx, input_seq in enumerate(sequences):
+                    self.interpretations.append(
+                        self.run.interpretations.create(
+                            index=idx,
+                            name=input_seq.name,
+                            status="pending",
+                            exon2=input_seq.two,
+                            intron=input_seq.intron,
+                            exon3=input_seq.three,
+                            locus=received.locus,
+                        )
+                    )
 
             # Report back the unmatched sequences:
             self.send_json({"status": "starting job"})
