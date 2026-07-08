@@ -6,6 +6,86 @@ var seqBlockSize = 10;
 var batchMode = false;
 var update = false;
 
+// This will be embedded into the page by the view:
+const sessionName = JSON.parse(
+	document.getElementById('session-name').textContent
+)
+
+const hlaSocket = new WebSocket(
+	'ws://'
+	+ window.location.host
+	+ '/ws/hla/'
+	+ sessionName
+	+ '/'
+);
+
+
+// The messages we might receive back:
+// {"status": "run_still_in_progress"}
+// {"status": "starting job"}
+// {"status": "run cancelled"}
+// {"status": "job started"}
+// {"status": "run_cancelled"}  except this implies the run was deleted somehow?
+// {
+// 	"status": "single_sequence_run_in_progress",
+// 	"matches": [
+// 		{
+// 			"allele_1": map.allele_1,
+// 			"allele_2": map.allele_2,
+// 			"sequence": map.sequence,
+// 			"mismatches": [
+// 				mm.model_dump() for mm in map.mismatches.all()
+// 			],
+// 			"time_found": map.found_at,
+// 		}
+// 		for map in current_interp.matching_allele_pairs.all()
+// 	],
+// 	"start_time": current_interp.start_time,
+// }
+// {
+// 	"status": "single_sequence_run_completed",
+// 	"result": HLAInterpretationRow.summary_row(
+// 		current_interp.build_interpretation()
+// 	).model_dump(),
+// 	"start_time": current_interp.start_time,
+// 	"end_time": current_interp.end_time,
+// }
+// {"status": "interpretation_failed"}
+// {
+// 	"status": "batch_interpretation_{completed_or_running}"",
+// 	"currently_running": [
+// 		{
+// 			"name": interp.name,
+// 			"start_time": interp.start_time,
+// 		}
+// 		for interp in running_interpretations
+// 	],
+// 	"completed_results": [
+// 		{
+// 			"result": HLAInterpretationRow.summary_row(
+// 				interp.build_interpretation()
+// 			).model_dump(),
+// 			"start_time": interp.start_time,
+// 			"end_time": interp.end_time,
+// 		}
+// 		for interp in completed_interpretations
+// 	],
+// 	"failed_results": [
+// 		{
+// 			"name": interp.name,
+// 			"start_time": interp.start_time,
+// 			"end_time": interp.end_time,
+// 		}
+// 		for interp in failed_interpretations
+// 	],
+// 	"pending_results": [interp.name for interp in pending_interpretations],
+// 	"unmatched_sequences": sorted(ums.name for ums in self.run.unmatched_sequences.all()),
+// }
+hlaSocket.onmessage = function(e) {
+
+};
+
+
 window.onunload = function () {
 	var request = new XMLHttpRequest();
 	request.open("GET", "cleanup.php", false);
@@ -59,7 +139,7 @@ function updateAlleles() {
 			error = false;
 			interval = setInterval(function() {
 				getOutput(techErrorsFile, "tech_error", "tech_error", parseErrorsLine,
-				"tech_error_header"); 
+				"tech_error_header");
 				getOutput(updatesFile, "update", "update", parseUpdateLine,
 				"update_header");
 				if (done) {
@@ -67,7 +147,7 @@ function updateAlleles() {
 					if (!error) {
 						document.getElementById("status").innerHTML="done";
 					} else {
-						document.getElementById("status").innerHTML="error";	
+						document.getElementById("status").innerHTML="error";
 					}
 				}
 			}, 200);
@@ -145,7 +225,7 @@ function getInput () {
 			var fullseq = document.getElementById("fullseq").value.replace(/ /g, '');
 			if (fullseq.indexOf(">") == 0) {
 				return fullseq;
-			} 
+			}
 			if (short) {
 				return ">_short\n" + fullseq;
 			} else {
@@ -341,7 +421,7 @@ function getAllOutput(resultsFile, detailsFile, errorsFile, techErrorsFile) {
 			}
 		} else {
 			clearInterval(interval);
-			document.getElementById("status").innerHTML="error";	
+			document.getElementById("status").innerHTML="error";
 		}
 	}
 }
@@ -414,7 +494,7 @@ function parseResultsLine (line, resdiv) {
 function sumNames(pair) {
 	var a0 = pair[0].slice(2).split(":")
 	var a1 = pair[1].slice(2).split(":")
-	
+
 	while (a0.length < 3) { a0.push("00"); }
 	while (a1.length < 3) { a1.push("00"); }
 
