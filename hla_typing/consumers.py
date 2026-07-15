@@ -98,15 +98,71 @@ class HLAToolConsumer(WebsocketConsumer):
             self.channel_name,
         )
 
-    def assign_run_to_worker(self, run: Run):
-        async_to_sync(self.channel_layer.send)(
-            "hla_worker",
-            {
-                "type": "start_run",
-                "session_id": self.session.id,
-                "run_id": run.id,
-            },
+    def create_run(
+        self,
+        session: Session,
+        job_instruction: HLAJobInstruction,
+    ) -> Run:
+        """
+        Create a Run in the database for a worker to fill in.
+
+        Note that this does not run as a transaction; rather, the calling
+        function should wrap it if desired.
+        """
+        self.run: Run = Run(
+            session=self.scope["session"],
+            mode=job_instruction.instruction,
         )
+        self.run.save()
+
+        # FIXME we should make this configurable
+        loaded_standards: LoadedStandards = (
+            HLAAlgorithm.load_default_hla_standards()
+        )
+        example_standard_names: dict[HLA_LOCUS, str] = {
+            "A": sorted(loaded_standards.standards["A"].keys())[0],
+            "B": sorted(loaded_standards.standards["B"].keys())[0],
+            "C": sorted(loaded_standards.standards["C"].keys())[0],
+        }
+
+        sequences: list[HLASequence]
+        unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
+        sequences, unmatched = pair_exons(
+            Bio.SeqIO.parse(StringIO(job_instruction.input_fasta), "fasta"),
+            job_instruction.locus,
+            loaded_standards.standards[job_instruction.locus][example_standard_names[job_instruction.locus]],
+        )
+
+        for unmatched_seq in sorted(unmatched[job_instruction.locus].keys()):
+            self.run.unmatched_sequences.create(name=unmatched_seq)
+
+        for idx, input_seq in enumerate(sequences):
+            self.run.interpretations.create(
+                index=idx,
+                name=input_seq.name,
+                status="pending",
+                exon2=input_seq.two,
+                intron=input_seq.intron,
+                exon3=input_seq.three,
+                locus=job_instruction.locus,
+            )
+
+        return self.run
+
+    def assign_run_to_worker(self) -> Optional[Interpretation]:
+        interp_to_assign: Optional[Interpretation] = self.run.next_in_queue()
+
+        if interp_to_assign is not None:
+            async_to_sync(self.channel_layer.send)(
+                "hla_worker",
+                {
+                    "type": "process_run",
+                    "session_id": self.session.id,
+                    "interpretation_id": interpretation.id,
+                },
+            )
+
+        return interp_to_assign
 
     def receive(self, text_data):
         received: HLAJobInstruction = HLAJobInstruction.model_validate(
@@ -147,54 +203,12 @@ class HLAToolConsumer(WebsocketConsumer):
                     # Having reached here, we know that the run is complete.
                     self.run.delete()
 
-                # Load up the database, then send a message to the worker to get
-                # started.
-                self.run: Run = Run(
-                    session=self.scope["session"],
-                    mode=received.instruction(),
-                )
-                self.run.save()
-
-                # FIXME we should make this configurable
-                loaded_standards: LoadedStandards = (
-                    HLAAlgorithm.load_default_hla_standards()
-                )
-                example_standard_names: dict[HLA_LOCUS, str] = {
-                    "A": sorted(loaded_standards.standards["A"].keys())[0],
-                    "B": sorted(loaded_standards.standards["B"].keys())[0],
-                    "C": sorted(loaded_standards.standards["C"].keys())[0],
-                }
-
-                sequences: list[HLASequence]
-                unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
-                sequences, unmatched = pair_exons(
-                    Bio.SeqIO.parse(StringIO(received.input_fasta), "fasta"),
-                    received.locus,
-                    loaded_standards.standards[received.locus][example_standard_names[received.locus]],
-                )
-
-                for unmatched_seq in sorted(unmatched[received.locus].keys()):
-                    self.run.unmatched_sequences.create(name=unmatched_seq)
-
-                self.interpretations: list[Interpretation] = []
-                for idx, input_seq in enumerate(sequences):
-                    self.interpretations.append(
-                        self.run.interpretations.create(
-                            index=idx,
-                            name=input_seq.name,
-                            status="pending",
-                            exon2=input_seq.two,
-                            intron=input_seq.intron,
-                            exon3=input_seq.three,
-                            locus=received.locus,
-                        )
-                    )
-
-            # Report back the unmatched sequences:
-            self.send_json({"status": "starting job"})
+                # This populates self.run and self.interpretations.
+                self.create_run(self.scope["session"], received)
 
             # Kick off the job:
-            self.assign_run_to_worker(self.run)
+            self.send_json({"status": "starting job"})
+            self.assign_run_to_worker()
             async_to_sync(self.channel_layer.group_send)(
                 self.channel_group_name(self.session),
                 {"type": "hla_controllers.run_started"},
@@ -340,52 +354,59 @@ class HLAToolConsumer(WebsocketConsumer):
 
 
 # Types of messages the worker might get:
-# - cancel
-# - start_interpretation
-# - continue
+# - process_run
 
-class StartInterpretationEvent(BaseModel):
+class StartRunEvent(BaseModel):
     session_id: int
-    interpretation_id: int
+    run_id: int
     mismatch_tolerance: int = 0
 
 
 class HLAToolWorkerConsumer(SyncConsumer):
 
-    def start_interpretation(self, event) -> None:
-        params: StartInterpretationEvent = StartInterpretationEvent.model_validate(event)
+    def process_run(self, event) -> None:
+        params: StartRunEvent = StartRunEvent.model_validate(event)
 
         self.session: Session = Session.get(params.session_id)
+
+        self.run: Run = Run.get(params.run_id)
+        self.run.worker_channel_name = self.channel_name
+        self.run.save()
+
         self.interpretation: Interpretation = Interpretation.get(params.interpretation_id)
-        self.interpretation.worker_channel_name = self.channel_name
-        self.interpretation.save()
 
         self.controllers_group_name: str = HLAToolConsumer.channel_group_name(
             self.session
         )
 
-        self.curr_step: int = 0
-
         self.hla_alg: HLAAlgorithm = HLAAlgorithm()  # FIXME we need to customize this
 
-        locus: HLA_LOCUS = cast(HLA_LOCUS, self.interpretation.locus)
-        self.sequence: HLASequence = HLASequence(
-            two=nuc2bin(self.interpretation.exon2),
-            intron=nuc2bin(self.interpretation.intron),
-            three=nuc2bin(self.interpretation.exon3),
-            name=self.interpretation.name,
+        for interp in self.run.interpretations.order_by("index"):
+            self.perform_interpretation(interp, params.mismatch_tolerance)
+
+    def perform_interpretation(
+        self,
+        interpretation: Interpretation,
+        mismatch_tolerance: int,
+    ):
+        locus: HLA_LOCUS = cast(HLA_LOCUS, interpretation.locus)
+        sequence: HLASequence = HLASequence(
+            two=nuc2bin(interpretation.exon2),
+            intron=nuc2bin(interpretation.intron),
+            three=nuc2bin(interpretation.exon3),
+            name=interpretation.name,
             locus=locus,
         )
 
-        self.matching_standards: list[HLAStandardMatch] = self.hla_alg.get_matching_standards(
-            self.sequence.sequence_for_interpretation,
+        matching_standards: list[HLAStandardMatch] = self.hla_alg.get_matching_standards(
+            sequence.sequence_for_interpretation,
             self.hla_alg.hla_standards[locus],  # FIXME do we want to tweak the mismatch threshold here?
         )
 
-        self.alg_stepper: Generator[MatchingAllelePair, None, None] = (
+        alg_stepper: Generator[MatchingAllelePair, None, None] = (
             self.hla_alg.combine_standards_stepper(
-                self.matching_standards,
-                self.sequence.sequence_for_interpretation,
+                matching_standards,
+                sequence.sequence_for_interpretation,
                 params.mismatch_tolerance
             )
         )
@@ -399,27 +420,27 @@ class HLAToolWorkerConsumer(SyncConsumer):
             }
         )
 
-        self.interpretation.status = self.interpretation.RUNNING
-        self.interpretation.start_time = datetime.now()
-        self.interpretation.save()
+        interpretation.status = Interpretation.RUNNING
+        interpretation.start_time = datetime.now()
+        interpretation.save()
 
-        for match_details in self.alg_stepper:
+        for match_details in alg_stepper:
             # Check that the job wasn't cancelled:
             try:
-                self.interpretation.refresh_from_db()
+                interpretation.refresh_from_db()
             except Interpretation.DoesNotExist:  # maybe the session closed
                 raise StopConsumer()
 
-            self.interpretation.matching_allele_pairs.create(
+            interpretation.matching_allele_pairs.create(
                 allele_1=match_details.allele_1,
                 allele_2=match_details.allele_2,
                 sequence=bin2nuc(match_details.standard_bin),
             )
 
-            if self.interpretation.run.cancelled:
-                self.interpretation.status = self.interpretation.STOPPED
-                self.interpretation.end_time = datetime.now()
-                self.interpretation.save()
+            if self.run.cancelled:
+                interpretation.status = interpretation.STOPPED
+                interpretation.end_time = datetime.now()
+                interpretation.save()
                 raise StopConsumer()
 
             else:
@@ -430,9 +451,9 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 )
 
         # Job is actually finished; do the bookkeeping.
-        self.interpretation.status = Interpretation.COMPLETE
-        self.interpretation.end_time = datetime.now()
-        self.interpretation.save()
+        interpretation.status = Interpretation.COMPLETE
+        interpretation.end_time = datetime.now()
+        interpretation.save()
 
         # Signal back to the caller that the interpretation is done:
         async_to_sync(self.channel_layer.group_send)(

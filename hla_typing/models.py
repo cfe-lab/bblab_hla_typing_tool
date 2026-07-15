@@ -37,16 +37,23 @@ class Run(models.Model):
 
     cancelled = models.BooleanField(null=False, default=False)
 
-    def currently_running(self) -> Optional[int]:
+    def _first_with_status(self, status: str) -> Optional[Interpretation]:
+        """
+        A helper that retrieves the first Interpretation with the given status.
+        """
+        return self.interpretations.filter(status=status).first()
+
+    def currently_running(self) -> Optional[Interpretation]:
         """
         Get the currently-running Interpretation if there is one.
         """
-        currently_running: Optional[Interpretation] = self.interpretations.filter(
-            status=Interpretation.RUNNING
-        ).first()
-        if currently_running is None:
-            return None
-        return currently_running.index
+        return self._first_with_status(Interpretation.RUNNING)
+
+    def next_in_queue(self) -> Optional[Interpretation]:
+        """
+        Get the next Interpretation to process if there is one.
+        """
+        return self._first_with_status(Interpretation.PENDING)
 
     def is_complete(self) -> bool:
         return all(
