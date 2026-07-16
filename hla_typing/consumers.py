@@ -149,20 +149,15 @@ class HLAToolConsumer(WebsocketConsumer):
 
         return self.run
 
-    def assign_run_to_worker(self) -> Optional[Interpretation]:
-        interp_to_assign: Optional[Interpretation] = self.run.next_in_queue()
-
-        if interp_to_assign is not None:
-            async_to_sync(self.channel_layer.send)(
-                "hla_worker",
-                {
-                    "type": "process_run",
-                    "session_id": self.session.id,
-                    "interpretation_id": interpretation.id,
-                },
-            )
-
-        return interp_to_assign
+    def assign_run_to_worker(self) -> None:
+        async_to_sync(self.channel_layer.send)(
+            "hla_worker",
+            {
+                "type": "process_run",
+                "session_id": self.session.id,
+                "run_id": self.run.id,
+            },
+        )
 
     def receive(self, text_data):
         received: HLAJobInstruction = HLAJobInstruction.model_validate(
