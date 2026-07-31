@@ -3,8 +3,10 @@ from typing import Optional, cast
 from django.contrib.sessions.models import Session
 from django.core.validators import MinValueValidator
 from django.db import models
+from functools import cached_property
 from hla_algorithm.hla_algorithm import HLAAlgorithm, HLAInterpretation
 from hla_algorithm.models import (
+    AllelePairs,
     HLACombinedStandard,
     HLAMatchDetails,
     HLAMismatch,
@@ -12,6 +14,7 @@ from hla_algorithm.models import (
 )
 from hla_algorithm.utils import HLA_LOCUS, nuc2bin
 
+from .bblab_lib import HLAInterpretationRow
 
 class Run(models.Model):
     """
@@ -131,7 +134,8 @@ class Interpretation(models.Model):
             locus=cast(HLA_LOCUS, self.locus),
         )
 
-    def build_interpretation(self) -> HLAInterpretation:
+    @cached_property  # DOES THIS ACTUALLY WORK IF AN EXCEPTION IS RAISED?
+    def as_hla_interpretation(self) -> HLAInterpretation:
         if self.status != self.COMPLETE:
             raise RuntimeError("HLA algorithm run has not completed")
 
@@ -162,6 +166,10 @@ class Interpretation(models.Model):
             },
             allele_frequencies=HLAAlgorithm.load_default_hla_frequencies(),
         )
+
+    @cached_property
+    def as_table_row(self) -> HLAInterpretationRow:
+        return HLAInterpretationRow.summary_row(self.as_hla_interpretation)
 
 
 class DbMatchingAllelePair(models.Model):

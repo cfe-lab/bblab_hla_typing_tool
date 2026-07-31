@@ -19,6 +19,13 @@ class DbMatchingAllelePairSerializer(serializers.HyperlinkedModelSerializer):
 class InterpretationSerializer(serializers.HyperlinkedModelSerializer):
     matching_allele_pairs = DbMatchingAllelePairSerializer(many=True)
 
+    alleles_clean = serializers.SerializerMethodField()
+    alleles_all = serializers.SerializerMethodField()
+    ambiguous = serializers.SerializerMethodField()
+    homozygous = serializers.SerializerMethodField()
+    mismatch_count = serializers.SerializerMethodField()
+    mismatches = serializers.SerializerMethodField()
+
     class Meta:
         model = Interpretation
         fields = [
@@ -33,7 +40,31 @@ class InterpretationSerializer(serializers.HyperlinkedModelSerializer):
             "exon3",
             "locus",
             "matching_allele_pairs",
+            "alleles_clean",
+            "alleles_all",
+            "ambiguous",
+            "homozygous",
+            "mismatch_count",
+            "mismatches",
         ]
+
+    def get_alleles_clean(self, obj: Interpretation) -> str:
+        return obj.as_table_row.alleles_clean
+
+    def get_alleles_all(self, obj: Interpretation) -> str:
+        return obj.as_table_row.alleles
+
+    def get_ambiguous(self, obj: Interpretation) -> bool:
+        return obj.as_table_row.ambiguous
+
+    def get_homozygous(self, obj: Interpretation) -> bool:
+        return obj.as_table_row.homozygous
+
+    def get_mismatch_count(self, obj: Interpretation) -> int:
+        return obj.as_table_row.mismatch_count
+
+    def get_mismatches(self, obj: Interpretation) -> int:
+        return obj.as_table_row.mismatches
 
 
 class UnmatchedSequenceSerializer(serializers.HyperlinkedModelSerializer):
@@ -50,13 +81,8 @@ class RunSerializer(serializers.HyperlinkedModelSerializer):
     unmatched_sequences = UnmatchedSequenceSerializer(many=True)
     interpretations = InterpretationSerializer(many=True)
 
-    # The currently_running method returns an integer (or None) for the index
-    # of the currently-running interpretation.
-    currently_running = serializers.SerializerMethodField(
-        method_name="currently_running"
-    )
-    # The is_complete method returns a boolean.
-    is_complete = serializers.SerializerMethodField(method_name="is_complete")
+    currently_running = serializers.SerializerMethodField()
+    is_complete = serializers.SerializerMethodField()
 
     class Meta:
         model = Run
@@ -72,3 +98,12 @@ class RunSerializer(serializers.HyperlinkedModelSerializer):
             "currently_running",
             "is_complete",
         ]
+
+    def get_currently_running(self, obj: Run) -> int | None:
+        curr_interp = obj.currently_running():
+        if curr_interp is not None:
+            return curr_interp.index
+        return None
+
+    def get_is_complete(self, obj: Run) -> bool:
+        return obj.is_complete()

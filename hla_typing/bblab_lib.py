@@ -7,7 +7,7 @@ from Bio.Seq import MutableSeq, Seq
 from Bio.SeqIO import SeqRecord
 from pydantic import BaseModel
 
-from .models import (
+from hla_algorithm.models import (
     AllelePairs,
     HLACombinedStandard,
     HLAInterpretation,
@@ -15,7 +15,7 @@ from .models import (
     HLASequence,
     HLAStandard,
 )
-from .utils import (
+from hla_algorithm.utils import (
     EXON2_LENGTH,
     EXON3_LENGTH,
     EXON_NAME,
