@@ -1,9 +1,9 @@
+from functools import cached_property
 from typing import Optional, cast
 
 from django.contrib.sessions.models import Session
 from django.core.validators import MinValueValidator
 from django.db import models
-from functools import cached_property
 from hla_algorithm.hla_algorithm import HLAAlgorithm, HLAInterpretation
 from hla_algorithm.models import (
     AllelePairs,
@@ -15,6 +15,7 @@ from hla_algorithm.models import (
 from hla_algorithm.utils import HLA_LOCUS, nuc2bin
 
 from .bblab_lib import HLAInterpretationRow
+
 
 class Run(models.Model):
     """

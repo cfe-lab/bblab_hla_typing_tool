@@ -5,8 +5,6 @@ from typing import TypedDict
 import numpy as np
 from Bio.Seq import MutableSeq, Seq
 from Bio.SeqIO import SeqRecord
-from pydantic import BaseModel
-
 from hla_algorithm.models import (
     AllelePairs,
     HLACombinedStandard,
@@ -27,6 +25,7 @@ from hla_algorithm.utils import (
     nuc2bin,
     pad_short,
 )
+from pydantic import BaseModel
 
 EXON_AND_OTHER_EXON: list[tuple[EXON_NAME, EXON_NAME]] = [
     ("exon2", "exon3"),
