@@ -11,10 +11,9 @@ from hla_algorithm.models import (
     HLAMatchDetails,
     HLAMismatch,
     HLASequence,
+    MatchingAllelePair,
 )
 from hla_algorithm.utils import HLA_LOCUS, nuc2bin
-
-from .bblab_lib import HLAInterpretationRow
 
 
 class Run(models.Model):
@@ -122,9 +121,8 @@ class Interpretation(models.Model):
     exon3 = models.CharField(max_length=500)
     locus = models.CharField(max_length=1, choices=LOCI)
 
-    mismatch_tolerance = models.PositiveIntegerField(
-        default=0
-    )  # "positive" is a misnomer
+    # "Positive" is a misnomer; this allows 0.
+    mismatch_tolerance = models.PositiveIntegerField(default=0)
 
     def get_hla_sequence(self) -> HLASequence:
         return HLASequence(
@@ -141,14 +139,12 @@ class Interpretation(models.Model):
             raise RuntimeError("HLA algorithm run has not completed")
 
         # Collect all of the MatchingAllelePairs found and collate them.
-        allele_pair_infos: list[tuple[tuple[int, ...], int, tuple[str, str]]] = [
-            (nuc2bin(ap.sequence), ap.mismatch_count(), (ap.allele_1, ap.allele_2))
-            for ap in self.matching_allele_pairs.all()
-        ]
-
         combined_standards_and_counts: dict[HLACombinedStandard, int] = (
             HLAAlgorithm.collate_matching_allele_pairs(
-                allele_pair_infos,
+                [
+                    ap.as_matching_allele_pair
+                    for ap in self.matching_allele_pairs.all()
+                ],
                 self.mismatch_tolerance,
             )
         )
@@ -169,8 +165,8 @@ class Interpretation(models.Model):
         )
 
     @cached_property
-    def as_table_row(self) -> HLAInterpretationRow:
-        return HLAInterpretationRow.summary_row(self.as_hla_interpretation)
+    def best_matching_allele_pairs(self) -> AllelePairs:
+        return self.as_hla_interpretation.best_matching_allele_pairs()
 
 
 class DbMatchingAllelePair(models.Model):
@@ -178,7 +174,8 @@ class DbMatchingAllelePair(models.Model):
     Represents an HLA allele pair that matches our sequence.
 
     This is meant to encapsulate the values produced by
-    `HLAAlgorithm.combine_standards_stepper`.
+    `HLAAlgorithm.combine_standards_stepper`, which are `MatchingAllelePair`
+    objects.
     """
 
     interpretation = models.ForeignKey(
@@ -199,4 +196,13 @@ class DbMatchingAllelePair(models.Model):
             nuc2bin(self.sequence),
             self.interpretation.get_hla_sequence().sequence_for_interpretation,
             cast(HLA_LOCUS, self.interpretation.locus),
+        )
+
+    @cached_property
+    def as_matching_allele_pair(self) -> MatchingAllelePair:
+        return MatchingAllelePair(
+            standard_bin=nuc2bin(self.sequence),
+            mismatch_count=len(self.mismatches()),
+            allele_1=self.allele_1,
+            allele_2=self.allele_2,
         )
