@@ -37,6 +37,7 @@ class DbMatchingAllelePairSerializer(HyperlinkedModelSerializer):
         mismatches: dict[int, MismatchDict] = {}
         for hla_mismatch in obj.mismatches():
             mismatches[hla_mismatch.index] = {
+                "index": hla_mismatch.index,
                 "sequence_base": hla_mismatch.sequence_base,
                 "standard_base": hla_mismatch.standard_base,
             }

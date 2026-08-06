@@ -9,13 +9,14 @@ from .models import Run
 from .serializers import RunSerializer
 
 
-# Note that the "session_key" field of request.session should be set in the
+# The "session_key" field of request.session should be set in the
 # initial view that creates the page.  This will then get carried around
 # with all subsequent requests (e.g. API calls).
 class SessionPermission(permissions.BasePermission):
     """
     Determines whether the requesting session can access a view.
     """
+
     def has_object_permission(
         self,
         request: Request,
@@ -41,6 +42,7 @@ class RunViewSet(
         "unmatched_sequences",
     )
     permission_classes = [SessionPermission]
+    lookup_field = "session"
 
     def perform_create(self, serializer):
         serializer.save(session=Session.get(self.request.session["session_key"]))
