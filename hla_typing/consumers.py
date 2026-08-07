@@ -193,7 +193,7 @@ class HLAToolConsumer(WebsocketConsumer):
                     except Run.DoesNotExist:
                         pass
                     if not self.run.cancelled and not self.run.is_complete():
-                        self.send_json({"status": "run_still_in_progress"})
+                        self.send_json({"status": "run still in progress"})
                         return
                     # Having reached here, we know that the run is complete.
                     self.run.delete()
@@ -233,7 +233,7 @@ class HLAToolConsumer(WebsocketConsumer):
             self.run.refresh_from_db()
         except Run.DoesNotExist:
             self.run = None
-            self.send_json({"status": "run_cancelled"})
+            self.send_json({"status": "run cancelled"})
             return
 
         # FIXME add handling for the case where the run is cancelled; what
@@ -245,7 +245,7 @@ class HLAToolConsumer(WebsocketConsumer):
             if current_interp.status == Interpretation.RUNNING:
                 self.send_json(
                     {
-                        "status": "single_sequence_run_in_progress",
+                        "status": "single sequence run in progress",
                         "matches": [
                             {
                                 "allele_1": map.allele_1,
@@ -264,7 +264,7 @@ class HLAToolConsumer(WebsocketConsumer):
             elif current_interp.status == Interpretation.COMPLETE:
                 self.send_json(
                     {
-                        "status": "single_sequence_run_completed",
+                        "status": "single sequence run completed",
                         "result": HLAInterpretationRow.summary_row(
                             current_interp.build_interpretation()
                         ).model_dump(),
@@ -275,7 +275,7 @@ class HLAToolConsumer(WebsocketConsumer):
             elif current_interp.status == Interpretation.FAILED:
                 self.send_json(
                     {
-                        "status": "interpretation_failed",
+                        "status": "interpretation failed",
                     }  # do we have any other details that we could send?  maybe pack it into the event
                 )
             else:  # cancelled or pending
@@ -301,7 +301,7 @@ class HLAToolConsumer(WebsocketConsumer):
             completed_or_running: str = "completed"
             if len(running_interpretations) + len(pending_interpretations) > 0:
                 completed_or_running = "running"
-            status: str = f"batch_interpretation_{completed_or_running}"
+            status: str = f"batch interpretation {completed_or_running}"
             self.send_json(
                 {
                     "status": status,

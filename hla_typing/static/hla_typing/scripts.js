@@ -7,21 +7,21 @@ var batchMode = false;
 var update = false;
 
 // This will be embedded into the page by the view:
-const sessionName = JSON.parse(
-	document.getElementById('session-name').textContent
+const sessionKey = JSON.parse(
+	document.getElementById('session-key').textContent
 )
 
 const hlaSocket = new WebSocket(
 	'ws://'
 	+ window.location.host
 	+ '/ws/hla/'
-	+ sessionName
+	+ sessionKey
 	+ '/'
 );
 
 
 // The messages we might receive back:
-// {"status": "run_still_in_progress"}
+// {"status": "run still in progress"}
 // {"status": "starting job"}
 // {"status": "run cancelled"}
 // {"status": "job started"}
@@ -82,7 +82,35 @@ const hlaSocket = new WebSocket(
 // 	"unmatched_sequences": sorted(ums.name for ums in self.run.unmatched_sequences.all()),
 // }
 hlaSocket.onmessage = function(e) {
-
+	const message_data = JSON.parse(e.data);
+	const job_status = message_data["status"];
+	const status_display = document.getElementById("status");
+	if (job_status == "run still in progress") {
+		status_display.innerHTML = (
+			"Already processing; cancel this run if you wish to " +
+			"discard the current analysis and start another."
+		);
+	} else if (job_status == "starting job") {
+		status_display.innerHTML = "Starting analysis....";
+	} else if (job_status == "run cancelled") {
+		resetForm();
+		status_display.innerHTML = "Analysis cancelled.";
+	} else if (job_status == "job started") {
+		resetForm();
+		status_display.innerHTML = "Analyzing....";
+	} else if (job_status == "single sequence run in progress") {
+		// Update the "results/possible matches/progress" sections.
+		// Maybe add a "last updated at [time] to the status?"
+	} else if (job_status == "single sequence run completed") {
+		// Update the "results" section and update the status.
+	} else if (job_status == "batch interpretation running") {
+		// Update the "results/possible matches/progress" sections.
+		// Maybe add a "last updated at [time] to the status?"
+	} else if (job_status == "batch interpretation completed") {
+		// Update the "results" section and update the status.
+	}
+	// FIXME we don't have any "interpretation failed" handling here or in the
+	// consumer!
 };
 
 
@@ -116,7 +144,7 @@ function resetForm() {
 	resetFile("exon3_file");
 
 	var request = new XMLHttpRequest();
-	request.open("GET", "cleanup.php", false);
+	// request.open("GET", "cleanup.php", false);
 
 	clearMessages();
 }
