@@ -1,7 +1,8 @@
 from typing import TypedDict
 
 from django.contrib.sessions.models import Session
-from hla_algorithm.models import HLAInterpretation
+from hla_algorithm.models import AllelePairs, HLAInterpretation
+from hla_algorithm.utils import sort_allele_pairs
 from rest_framework.serializers import (
     HyperlinkedModelSerializer,
     SerializerMethodField,
@@ -49,6 +50,18 @@ class CombinedMismatch(TypedDict):
     expected_bases: set[str]
 
 
+class SerializedCombinedMismatch(TypedDict):
+    index: int
+    observed_base: str
+    expected_bases: list[str]
+
+
+
+class SerializedAllelePair(TypedDict):
+    allele_1: str
+    allele_2: str
+
+
 class InterpretationSerializer(HyperlinkedModelSerializer):
     matching_allele_pairs = DbMatchingAllelePairSerializer(many=True)
 
@@ -90,9 +103,18 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
         _, alleles_clean, __ = interp.best_common_allele_pair()
         return alleles_clean
 
-    def get_alleles_all(self, obj: Interpretation) -> str | None:
+    def get_alleles_all(
+        self,
+        obj: Interpretation,
+    ) -> list[SerializedAllelePair] | None:
         try:
-            return obj.best_matching_allele_pairs.stringify(sorted=True)
+            best_matches: AllelePairs = sort_allele_pairs(
+                obj.best_matching_allele_pairs.allele_pairs
+            )
+            return [
+                {"allele_1": ap[0], "allele_2": ap[1]}
+                for ap in best_matches.allele_pairs
+            ]
         except RuntimeError:
             return None
 
@@ -114,17 +136,19 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
         except RuntimeError:
             return None
 
-    def get_mismatches(self, obj: Interpretation) -> str | None:
+    def get_mismatches(
+        self,
+        obj: Interpretation,
+    ) -> list[SerializedCombinedMismatch] | None:
         """
-        Report all mismatches for this interpretation as a string.
+        Report all mismatches for this interpretation.
 
         The bblab tool's reported mismatches are done differently from how the
         CfE clinical report's mismatches are reported.  Here, all of the "best"
         matching allele pairs (judged by number of mismatches) have their
-        mismatches reported as opposed to just a single one.  For example, if
-        position 15 of the sequence is a C, while one of the best matches has
-        an S in that position while another has a Y, the string will include
-        "15:C->S/Y".
+        mismatches reported as opposed to just a single one.  The serialization
+        we provide thus includes all of the "expected" bases for the best
+        matches.
         """
         try:
             interp: HLAInterpretation = obj.as_hla_interpretation
@@ -145,7 +169,7 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
                         != combined_mismatches[mismatch.index]["observed_base"]
                     ):
                         error_msg: str = (
-                            f'In sequence "{interpretation.hla_sequence.name}", '
+                            f'In sequence "{interp.hla_sequence.name}", '
                             "different bases were reported in mismatches at "
                             f"position {mismatch.index}."
                         )
@@ -154,15 +178,17 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
                         mismatch.expected_base
                     )
 
-        best_match_mismatches: list[str] = []
-        for mismatch_idx in sorted(combined_mismatches.keys()):
-            cm: CombinedMismatch = combined_mismatches[mismatch_idx]
-            expected_bases_str: str = "/".join(sorted(cm["expected_bases"]))
-            best_match_mismatches.append(
-                f"{mismatch_idx}:{cm['observed_base']}->{expected_bases_str}"
+        serialized_mismatches: list[SerializedCombinedMismatch] = []
+        for mismatch_idx, cm in sorted(combined_mismatches.items()):
+            serialized_mismatches.append(
+                {
+                    "index": mismatch_idx,
+                    "observed_base": cm["observed_base"],
+                    "expected_bases": sorted(cm["expected_bases"]),
+                }
             )
 
-        return ";".join(best_match_mismatches)
+        return serialized_mismatches
 
 
 class UnmatchedSequenceSerializer(HyperlinkedModelSerializer):
