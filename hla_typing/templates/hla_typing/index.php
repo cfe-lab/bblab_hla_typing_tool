@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
-	<?php 
-		ini_set("error_reporting","E_ALL & ~E_NOTICE"); 
+	<?php
+		ini_set("error_reporting","E_ALL & ~E_NOTICE");
 		session_start();
 	?>
 
@@ -9,7 +9,7 @@
 		<title>HLA Classification - New</title>
 		<link
 		href='https://fonts.googleapis.com/css?family=Numans|Ubuntu+Mono:400,700' rel='stylesheet' type='text/css'>
-		<link rel="stylesheet" type="text/css" 
+		<link rel="stylesheet" type="text/css"
 			href="style.css?id=<?php echo rand(1,1000); ?>" />
 		<meta name="robots" content="noindex" />  <!-- No thanks search engines! -->
 		<script src="scripts.js" type="text/javascript"></script>
@@ -40,13 +40,13 @@
 					<option value="C">C</option>
 				</select>
 			</div>
-	
+
 			<!-- Batch mode only. -->
 			<span id="batch_mode" class="hidden">
 				<br/><br/>
 				<hr>
 				<p>Select your files or paste sequences in FASTA format.</p>
-		
+
 				<input type="file" id="fasta_file" onchange="displayFile(this.files, 'fasta_text')" />
 				<br /><br />
 				<textarea id="fasta_text" name="fasta_text" placeholder="Paste your sequences here."></textarea>
@@ -122,8 +122,16 @@
 		<h2 id="error_header" class="hidden">Errors</h2>
 		<div id="error"></div>
 
-		<h2 id="result_header" class="hidden">Results</h2>
-		<div id="result"></div>
+		<div id="batch_interpretations" class="hidden">
+			<h2 id="result_header">Results</h2>
+			<div id="result"></div>
+
+			<h3 id="currently_running_header">Currently running</h3>
+			<div id="currently_running"></div>
+
+			<h3 id="pending_header">Pending</h3>
+			<div id="pending"></div>
+		</div>
 
 		<h2 id="detail_header" class="hidden">Possible Matches</h2>
 		<div id="detail"></div>

@@ -19,6 +19,14 @@ const hlaSocket = new WebSocket(
 	+ '/'
 );
 
+// In the original:
+// stdout -> "results"
+// stderr -> "techerror"
+// log -> "error"
+// details -> "details"
+// updates -> think it's for updating alleles
+
+
 
 hlaSocket.onmessage = function(e) {
 	const message_data = JSON.parse(e.data);
@@ -60,20 +68,168 @@ window.onunload = function () {
 	return true;
 }
 
-function retrieveRun() {
+function retrieveBatch() {
 	runDataPromise = fetch(`run/${sessionKey}/`)
 	runDataPromise
 		.then((response) => response.json())
 		.then(
 			(runData) => {
 				// Parse the JSON and do stuff with the data.  For each
-				// running interpretation, call some equivalent of parseResults/Details
-				for (var idx = 0; i < runData["interpretations"].length; i++) {
-					// FIXME continue from here.  use buildResultElement
+				// running interpretation, call some equivalent of parseResults
+				const resultsDiv = document.getElementById("result");
+				const errorsDiv = document.getElementById("error");
+				const currentlyRunningDiv = document.getElementById("currently_running");
+				const pendingDiv = document.getElementById("pending");
+
+				const completed = [];
+				const running = [];
+				const failed = [];
+				const noMatchingStandards = [];
+				const pending = [];
+				const unmatchedExon2s = [];
+				const unmatchedExon3s = [];
+				const badLengthSamples = [];
+				const samplesWithInvalidBases = [];
+
+				for (const interp of runData["interpretations"]) {
+					switch (interp["status"]) {
+						case "COMPLETED":
+							completed.push(interp);
+						case "FAILED":
+							failed.push(interp);
+						case "NO_MATCHING_STANDARDS":
+							noMatchingStandards.push(interp);
+						case "RUNNING":
+							running.push(interp);
+						case "PENDING":
+							pending.push(interp);
+					}
+				}
+
+				for (const ci of completed) {  // "ci" = completed interpretation
+					resultsDiv.appendChild(
+						buildResultElement(
+							ci.name,
+							ci.alleles_clean,
+							ci.alleles_all,
+							ci.ambiguous,
+							ci.homozygous,
+							ci.mismatch_count,
+							ci.mismatches,
+							ci.exon2,
+							ci.intron,
+							ci.exon3
+						)
+					);
+				}
+
+				if (running.length > 0) {
+					const runningJobs = [];
+					for (const runningJob of running) {
+						runningJobs.push(
+							buildCurrentlyRunningElement(
+								runningJob.name,
+								runningJob.start_time
+							)
+						);
+					}
+					currentlyRunningDiv.appendChild(buildList(runningJobs));
+				}
+
+				if (pending.length > 0) {
+					const pendingJobs = [];
+					for (const pendingJob of pendingJobs) {
+						runningJobs.push(
+							buildCurrentlyRunningElement(
+								runningJob.name,
+								runningJob.start_time
+							)
+						);
+					}
+					currentlyRunningDiv.appendChild(buildList(runningJobs));
+				}
+
+				for (const unmatchedExon2 of unmatchedExon2s) {
+					errorsDiv.appendChild(
+						buildErrorElement(
+							`No matching exon 3 found for ${unmatchedExon2}.`
+						)
+					)
+				}
+				for (const unmatchedExon3 of unmatchedExon3s) {
+					errorsDiv.appendChild(
+						buildErrorElement(
+							`No matching exon 2 found for ${unmatchedExon3}.`
+						)
+					)
+				}
+				for (const bls of badLengthSamples) {
+					const blsMessage = (
+						`Sequence ${bls.name} is the wrong length ` +
+						`(${bls.sequence_length} bp).  Check that the ` +
+						"correct locus is selected for interpretation."
+					)
+					errorsDiv.appendChild(buildErrorElement(blsMessage))
+				}
+				for (const ib of samplesWithInvalidBases) {
+					const ibMessage = (
+						`Sequence ${ib.name} has invalid characters.`
+					)
+					errorsDiv.appendChild(buildErrorElement(ibMessage))
+				}
+
+
+				if (noMatchingStandards.length > 0) {
+					for (const nmsi of noMatchingStandards) {
+						const currNMSIDiv = buildNoMatchingStandardsElement(
+							nmsi.name
+						)
+						errorsDiv.appendChild(currNMSIDiv);
+					}
 				}
 			}
 		)
 }
+
+
+function buildTextElement(messageText, className) {
+	const textDiv = document.createElement("div");
+	textDiv.className = className;
+	textDiv.appendChild(document.createTextNode(messageText));
+	return textDiv;
+}
+
+function buildCurrentlyRunningElement(sampleName, startTimeStr) {
+	return buildTextElement(
+		`${sampleName} (started ${startTimeStr})`,
+		"currently_running"
+	)
+}
+
+function buildPendingElement(sampleName) {
+	return buildTextElement(
+		sampleName,
+		"pending"
+	)
+}
+
+function buildErrorElement(errorText) {
+	const currErrorDiv = document.createElement("div");
+	currErrorDiv.className = "error";
+	currErrorDiv.appendChild(document.createTextNode(errorText));
+	return currErrorDiv;
+}
+
+function buildNoMatchingStandardsElement(sample_name) {
+	const nmsText = (
+		`No matches found for sequence ${sample_name} below `
+		+ "specified threshold.  Please check the locus, "
+		+ "orientation, and/or increase number of "
+		+ "mismatches."
+	)
+	return buildTextElement(nmsText, "no_matching_standards")
+}
+
 
 function removeChildren(node) {
 	while (node.hasChildNodes()) {
@@ -429,48 +585,10 @@ function displayFile (files, textareaid) {
 	}
 }
 
-function parseErrorsLine(line, div) {
-	var newdiv = document.createElement("div");
-	newdiv.className = "error";
-	newdiv.appendChild(document.createTextNode(line));
-	div.appendChild(newdiv);
-}
-
 function parseUpdateLine(line, div) {
 	newdiv = document.createElement("div");
 	newdiv.innerHTML = line;
 	div.appendChild(newdiv);
-}
-
-function parseResultsLine (line, resdiv) {
-	var div = document.createElement("div");
-	div.className = "result";
-	var row = line.split(",");
-
-	addField(div, "Sample: ", row[0]);
-	addField(div, "Classification: ", row[1]);
-
-	var allAlleles = row[2].split(";");
-	var numAlleles = allAlleles.length;
-	addField(div, "Possibilities: ", numAlleles);
-	addList(div, allAlleles);
-
-	addField(div, "Ambiguous: ", row[3] == 1 ? "yes" : "no");
-	addField(div, "Homozygous: ", row[4] == 1 ? "yes" : "no");
-	addField(div, "Mismatches: ", row[5]);
-
-	var mismatches = row[6].split(";");
-	if (row[6].length > 0) {
-		addList(div, mismatches);
-	}
-
-	var mislist = new Array();
-	for (var i=0; i<mismatches.length; i++) {
-		mislist[i] = parseInt(mismatches[i].split(":")[0])-1;
-	}
-	displaySeq(div, row[7], row[8], row[9], mislist);
-
-	resdiv.appendChild(div);
 }
 
 function buildResultElement (
@@ -485,7 +603,7 @@ function buildResultElement (
 	intron,
 	exon3
 ) {
-	var div = document.createElement("div");
+	const div = document.createElement("div");
 	div.className = "result";
 
 	addField(div, "Sample: ", name);
@@ -494,13 +612,12 @@ function buildResultElement (
 	const numAlleles = allAlleles.length;
 	addField(div, "Possibilities: ", numAlleles);
 	const allelePairStrings = [];
-	for (var i = 0; i < numAlleles; i++) {
-		const currAP = allAlleles[i];
+	for (const currAP of allAlleles) {
 		allelePairStrings.push(
 			`${currAP["allele_1"]} - ${currAP["allele_2"]}`
 		);
 	}
-	addList(div, allelePairStrings);
+	div.appendChild(buildList(allelePairStrings));
 
 	addField(div, "Ambiguous: ", ambiguous ? "yes" : "no");
 	addField(div, "Homozygous: ", homozygous ? "yes" : "no");
@@ -508,18 +625,17 @@ function buildResultElement (
 
 	if (mismatches.length > 0) {
 		const mismatchStrings = [];
-		for (var i = 0; i < mismatches.length; i++) {
-			const cm = mismatches[i];
+		for (const cm of mismatches) {
 			mismatchStrings.push(
 				`${cm["index"]}:${cm["observed_base"]}->${cm["expected_bases"].join("/")}`
 			);
 		}
-		addList(div, mismatches);
+		div.appendChild(buildList(mismatches));
 	}
 
-	var mislist = new Array();
-	for (var i=0; i<mismatches.length; i++) {
-		mislist[i] = mismatches[i]["index"] - 1;  // 0-indexed
+	const mislist = new Array();
+	for (const mm of mismatches) {
+		mislist[i] = mm["index"] - 1;  // 0-indexed
 	}
 	displaySeq(div, exon2, intron, exon3, mislist);
 
@@ -606,14 +722,14 @@ function displaySeq(div, exon2, intron, exon3, mismatches) {
 	div.appendChild(seqdiv);
 }
 
-function addList(div, items) {
-	var list = document.createElement("ul");
-	for (var i=0; i<items.length; ++i) {
-		var item = document.createElement("li");
-		item.innerHTML=items[i];
-		list.appendChild(item);
+function buildList(items) {
+	const list = document.createElement("ul");
+	for (const item of items) {
+		const list_element = document.createElement("li");
+		list_element.innerHTML = item;
+		list.appendChild(list_element);
 	}
-	div.appendChild(list);
+	return list;
 }
 
 function addField(div, label, value) {

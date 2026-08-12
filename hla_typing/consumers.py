@@ -24,7 +24,7 @@ from hla_algorithm.models import (
 from hla_algorithm.utils import HLA_LOCUS, EXON_NAME, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
-from .bblab_lib import HLAInterpretationRow, pair_exons
+from .bblab_lib import HLAInterpretationRow, PairExonsResult, pair_exons
 from .models import Interpretation, DbMatchingAllelePair, Run
 
 # A message that we want to send through the websocket from the frontend can be:
@@ -125,18 +125,27 @@ class HLAToolConsumer(WebsocketConsumer):
             "C": sorted(loaded_standards.standards["C"].keys())[0],
         }
 
-        sequences: list[HLASequence]
-        unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]
-        sequences, unmatched = pair_exons(
+        result: PairExonsResult = pair_exons(
             Bio.SeqIO.parse(StringIO(job_instruction.input_fasta), "fasta"),
             job_instruction.locus,
             loaded_standards.standards[job_instruction.locus][example_standard_names[job_instruction.locus]],
         )
 
-        for unmatched_seq in sorted(unmatched[job_instruction.locus].keys()):
-            self.run.unmatched_sequences.create(name=unmatched_seq)
+        for unmatched_exon2 in sorted(result.unmatched_exon2.keys()):
+            self.run.unmatched_exon2s.create(name=unmatched_exon2)
+        for unmatched_exon3 in sorted(result.unmatched_exon3.keys()):
+            self.run.unmatched_exon3s.create(name=unmatched_exon3)
+        for bad_length_sample_name, sequence_length in result.bad_length:
+            self.run.bad_length_samples.create(
+                name=bad_length_sample_name,
+                sequence_length=sequence_length,
+            )
+        for sample_with_invalid_bases in result.invalid_bases:
+            self.run.samples_with_invalid_bases.create(
+                name=sample_with_invalid_bases
+            )
 
-        for idx, input_seq in enumerate(sequences):
+        for idx, input_seq in enumerate(result.matched_sequences):
             self.run.interpretations.create(
                 index=idx,
                 name=input_seq.name,
@@ -384,6 +393,19 @@ class HLAToolWorkerConsumer(SyncConsumer):
         interpretation: Interpretation,
         mismatch_tolerance: int,
     ):
+        # Signal back to the caller that we're starting:
+        async_to_sync(self.channel_layer.group_send)(
+            self.controllers_group_name,
+            {
+                "type": "hla_controllers.worker_started_run",
+                "worker_channel_name": self.channel_name,
+            }
+        )
+
+        interpretation.status = Interpretation.RUNNING
+        interpretation.start_time = datetime.now()
+        interpretation.save()
+
         locus: HLA_LOCUS = cast(HLA_LOCUS, interpretation.locus)
         sequence: HLASequence = HLASequence(
             two=nuc2bin(interpretation.exon2),
@@ -397,6 +419,17 @@ class HLAToolWorkerConsumer(SyncConsumer):
             sequence.sequence_for_interpretation,
             self.hla_alg.hla_standards[locus],  # FIXME do we want to tweak the mismatch threshold here?
         )
+        # If there are no matching standards, finish the interpretation.
+        if len(matching_standards) == 0:
+            interpretation.status = Interpretation.NO_MATCHING_STANDARDS
+            interpretation.end_time = datetime.now()
+            interpretation.save()
+
+            async_to_sync(self.channel_layer.group_send)(
+                self.controllers_group_name,
+                {"type": "hla_controllers.progress_reported"}
+            )
+            raise StopConsumer()
 
         alg_stepper: Generator[MatchingAllelePair, None, None] = (
             self.hla_alg.combine_standards_stepper(
@@ -405,19 +438,6 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 params.mismatch_tolerance
             )
         )
-
-        # Signal back to the caller that we're starting:
-        async_to_sync(self.channel_layer.group_send)(
-            self.controllers_group_name,
-            {
-                "type": "hla_controllers.worker_started_run",
-                "worker_channel_name": self.channel_name,
-            }
-        )
-
-        interpretation.status = Interpretation.RUNNING
-        interpretation.start_time = datetime.now()
-        interpretation.save()
 
         for match_details in alg_stepper:
             # Check that the job wasn't cancelled:

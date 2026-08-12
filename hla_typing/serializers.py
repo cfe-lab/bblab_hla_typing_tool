@@ -191,9 +191,37 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
         return serialized_mismatches
 
 
-class UnmatchedSequenceSerializer(HyperlinkedModelSerializer):
+class UnmatchedExon2Serializer(HyperlinkedModelSerializer):
     class Meta:
-        model = UnmatchedSequence
+        model = UnmatchedExon2
+        fields = [
+            "url",
+            "run",
+            "name",
+        ]
+
+class UnmatchedExon3Serializer(HyperlinkedModelSerializer):
+    class Meta:
+        model = UnmatchedExon3
+        fields = [
+            "url",
+            "run",
+            "name",
+        ]
+
+class BadLengthSampleSerializer(HyperlinkedModelSerializer):
+    class Meta:
+        model = BadLengthSample
+        fields = [
+            "url",
+            "run",
+            "name",
+            "sequence_length",
+        ]
+
+class SampleWithInvalidBasesSerializer(HyperlinkedModelSerializer):
+    class Meta:
+        model = SampleWithInvalidBases
         fields = [
             "url",
             "run",
@@ -202,11 +230,14 @@ class UnmatchedSequenceSerializer(HyperlinkedModelSerializer):
 
 
 class RunSerializer(HyperlinkedModelSerializer):
-    unmatched_sequences = UnmatchedSequenceSerializer(many=True)
+    unmatched_exon2s = UnmatchedExon2Serializer(many=True)
+    unmatched_exon3s = UnmatchedExon3Serializer(many=True)
+    bad_length_samples = BadLengthSampleSerializer(many=True)
+    samples_with_invalid_bases = SampleWithInvalidBasesSerializer(many=True)
     interpretations = InterpretationSerializer(many=True)
 
-    currently_running = SerializerMethodField()
-    is_complete = SerializerMethodField()
+    # currently_running = SerializerMethodField()
+    # is_complete = SerializerMethodField()
 
     class Meta:
         model = Run
@@ -217,17 +248,20 @@ class RunSerializer(HyperlinkedModelSerializer):
             "worker_channel_name",
             "mode",
             "cancelled",
-            "unmatched_sequences",
+            "unmatched_exon2s",
+            "unmatched_exon3s",
+            "bad_length_samples",
+            "samples_with_invalid_bases",
             "interpretations",
-            "currently_running",
-            "is_complete",
+            # "currently_running",
+            # "is_complete",
         ]
 
-    def get_currently_running(self, obj: Run) -> int | None:
-        curr_interp = obj.currently_running():
-        if curr_interp is not None:
-            return curr_interp.index
-        return None
+    # def get_currently_running(self, obj: Run) -> int | None:
+    #     curr_interp = obj.currently_running():
+    #     if curr_interp is not None:
+    #         return curr_interp.index
+    #     return None
 
-    def get_is_complete(self, obj: Run) -> bool:
-        return obj.is_complete()
+    # def get_is_complete(self, obj: Run) -> bool:
+    #     return obj.is_complete()

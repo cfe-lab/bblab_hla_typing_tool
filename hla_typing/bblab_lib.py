@@ -93,11 +93,24 @@ def pair_exons_helper(
     )
 
 
+class UnmatchedSequences(TypedDict):
+    exon2: dict[str, Seq | MutableSeq | None]
+    exon3: dict[str, Seq | MutableSeq | None]
+
+
+class PairExonsResult(BaseModel):
+    matched_sequences: list[HLASequence]
+    unmatched_exon2: dict[str, Seq | MutableSeq | None]
+    unmatched_exon3: dict[str, Seq | MutableSeq | None]
+    bad_length: list[str]
+    invalid_bases: list[tuple[str, int]]
+
+
 def pair_exons(
     sequence_records: Iterable[SeqRecord],
     locus: HLA_LOCUS,
     example_standard: HLAStandard,
-) -> tuple[list[HLASequence], dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]]:
+) -> PairExonsResult:
     """
     Pair exons in the given input sequences.
 
@@ -108,10 +121,12 @@ def pair_exons(
     sequences and attempt to match them up.
     """
     matched_sequences: list[HLASequence] = []
-    unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]] = {
+    unmatched: UnmatchedSequences = {
         "exon2": {},
         "exon3": {},
     }
+    bad_length: list[str] = []
+    invalid_bases: list[tuple[str, int]] = []
 
     for sr in sequence_records:
         # Skip over any sequences that aren't the right length or contain
@@ -119,11 +134,13 @@ def pair_exons(
         try:
             check_length(locus, str(sr.seq), sr.id or "")
         except BadLengthException:
+            bad_length.append((sr.id, len(sr.seq)))
             continue
 
         try:
             check_bases(str(sr.seq))
         except InvalidBaseException:
+            invalid_bases.append(sr.id)
             continue
 
         is_exon: bool = False
@@ -171,7 +188,13 @@ def pair_exons(
                     num_sequences_used=1,
                 )
             )
-    return matched_sequences, unmatched
+    return PairExonsResult(
+        matched_sequences=matched_sequences,
+        unmatched_exon2=unmatched["exon2"],
+        unmatched_exon3=unmatched["exon3"],
+        bad_length=bad_length,
+        invalid_bases=invalid_bases,
+    )
 
 
 class CombinedMismatch(TypedDict):

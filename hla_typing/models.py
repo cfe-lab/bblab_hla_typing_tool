@@ -70,12 +70,40 @@ class Run(models.Model):
         )
 
 
-class UnmatchedSequence(models.Model):
+class UnmatchedExon2(models.Model):
     """
-    Represents an unmatched uploaded sequence.
+    Represents an unmatched uploaded exon2 sequence.
     """
 
-    run = models.ForeignKey(Run, related_name="unmatched_sequences")
+    run = models.ForeignKey(Run, related_name="unmatched_exon2s")
+    name = models.CharField(max_length=100)
+
+
+class UnmatchedExon3(models.Model):
+    """
+    Represents an unmatched uploaded exon3 sequence.
+    """
+
+    run = models.ForeignKey(Run, related_name="unmatched_exon3s")
+    name = models.CharField(max_length=100)
+
+
+class BadLengthSample(models.Model):
+    """
+    Represents a sample whose sequence is of an incorrect length.
+    """
+
+    run = models.ForeignKey(Run, related_name="bad_length_samples")
+    name = models.CharField(max_length=100)
+    sequence_length = models.PositiveIntegerField()
+
+
+class SampleWithInvalidBases(models.Model):
+    """
+    Represents a sample whose sequence contains invalid bases.
+    """
+
+    run = models.ForeignKey(Run, related_name="samples_with_invalid_bases")
     name = models.CharField(max_length=100)
 
 
@@ -85,6 +113,7 @@ class Interpretation(models.Model):
     PENDING: str = "PENDING"
     COMPLETE: str = "COMPLETE"
     FAILED: str = "FAILED"
+    NO_MATCHING_STANDARDS: str = "NO_MATCHING_STANDARDS"
     STOPPED: str = "STOPPED"
 
     STATUSES: dict[str, str] = {
@@ -92,6 +121,7 @@ class Interpretation(models.Model):
         PENDING: "pending",
         COMPLETE: "complete",
         FAILED: "failed",
+        NO_MATCHING_STANDARDS: "no matching standards",
         STOPPED: "stopped",
     }
 

@@ -100,7 +100,7 @@ def process_from_file_to_files(
     unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]]
 
     with open(filename, "r", encoding="utf-8") as f:
-        matched_sequences, unmatched = pair_exons(
+        matched_sequences, unmatched = pair_exons(  # FIXME this is now out of date
             parse(f, "fasta"),
             locus.value,
             list(hla_alg.hla_standards[locus.value].values())[0],
