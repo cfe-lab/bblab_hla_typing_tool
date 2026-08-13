@@ -9,10 +9,8 @@ from Bio.Seq import MutableSeq, Seq
 from channels.consumer import SyncConsumer
 from channels.exceptions import StopConsumer
 from channels.generic.websocket import WebsocketConsumer
-
 from django.contrib.sessions.models import Session
 from django.db import transaction
-
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
 from hla_algorithm.models import (
     HLAInterpretation,
@@ -21,11 +19,11 @@ from hla_algorithm.models import (
     HLAStandardMatch,
     MatchingAllelePair,
 )
-from hla_algorithm.utils import HLA_LOCUS, EXON_NAME, bin2nuc, nuc2bin
+from hla_algorithm.utils import EXON_NAME, HLA_LOCUS, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
 from .bblab_lib import HLAInterpretationRow, PairExonsResult, pair_exons
-from .models import Interpretation, DbMatchingAllelePair, Run
+from .models import DbMatchingAllelePair, Interpretation, Run
 
 # A message that we want to send through the websocket from the frontend can be:
 # - start a batch job
@@ -52,16 +50,16 @@ class HLAJobInstruction(BaseModel):
 
     @model_validator(mode="after")
     def check_instructions_complete(self) -> Self:
-        if (
-            self.instruction in ("batch", "single_sequence")
-            and (self.locus is None or self.mismatches is None or self.input_fasta is None)
+        if self.instruction in ("batch", "single_sequence") and (
+            self.locus is None or self.mismatches is None or self.input_fasta is None
         ):
-            raise ValueError("Locus, mismatch tolerance, and sequences must all be specified")
+            raise ValueError(
+                "Locus, mismatch tolerance, and sequences must all be specified"
+            )
         return self
 
 
 class HLAToolConsumer(WebsocketConsumer):
-
     @staticmethod
     def channel_group_name(session: Session) -> str:
         return f"hla_tool_{session.id}"
@@ -116,9 +114,7 @@ class HLAToolConsumer(WebsocketConsumer):
         self.run.save()
 
         # FIXME we should make this configurable
-        loaded_standards: LoadedStandards = (
-            HLAAlgorithm.load_default_hla_standards()
-        )
+        loaded_standards: LoadedStandards = HLAAlgorithm.load_default_hla_standards()
         example_standard_names: dict[HLA_LOCUS, str] = {
             "A": sorted(loaded_standards.standards["A"].keys())[0],
             "B": sorted(loaded_standards.standards["B"].keys())[0],
@@ -128,7 +124,9 @@ class HLAToolConsumer(WebsocketConsumer):
         result: PairExonsResult = pair_exons(
             Bio.SeqIO.parse(StringIO(job_instruction.input_fasta), "fasta"),
             job_instruction.locus,
-            loaded_standards.standards[job_instruction.locus][example_standard_names[job_instruction.locus]],
+            loaded_standards.standards[job_instruction.locus][
+                example_standard_names[job_instruction.locus]
+            ],
         )
 
         for unmatched_exon2 in sorted(result.unmatched_exon2.keys()):
@@ -141,9 +139,7 @@ class HLAToolConsumer(WebsocketConsumer):
                 sequence_length=sequence_length,
             )
         for sample_with_invalid_bases in result.invalid_bases:
-            self.run.samples_with_invalid_bases.create(
-                name=sample_with_invalid_bases
-            )
+            self.run.samples_with_invalid_bases.create(name=sample_with_invalid_bases)
 
         for idx, input_seq in enumerate(result.matched_sequences):
             self.run.interpretations.create(
@@ -291,58 +287,11 @@ class HLAToolConsumer(WebsocketConsumer):
                 pass
 
         else:  # this is a batch job
-            completed_interpretations: list[Interpretation] = []
-            failed_interpretations: list[Interpretation] = []
-            running_interpretations: list[Interpretation] = []
-            pending_interpretations: list[Interpretation] = []
-
-            # FIXME add handling for stopped interpretations
-            for interp in self.run.interpretations.order_by("index"):
-                if interp.status == Interpretation.COMPLETE:
-                    completed_interpretations.append(interp)
-                elif interp.status == Interpretation.FAILED:
-                    failed_interpretations.append(interp)
-                elif interp.status == Interpretation.RUNNING:
-                    running_interpretations.append(interp)
-                elif interp.status == Interpretation.PENDING:
-                    pending_interpretations.append(interp)
-
-            completed_or_running: str = "completed"
-            if len(running_interpretations) + len(pending_interpretations) > 0:
-                completed_or_running = "running"
+            completed_or_running: str = "running"
+            if self.run.is_complete():
+                completed_or_running = "completed"
             status: str = f"batch interpretation {completed_or_running}"
-            self.send_json(
-                {
-                    "status": status,
-                    "currently_running": [
-                        {
-                            "name": interp.name,
-                            "start_time": interp.start_time,
-                        }
-                        for interp in running_interpretations
-                    ],
-                    "completed_results": [
-                        {
-                            "result": HLAInterpretationRow.summary_row(
-                                interp.build_interpretation()
-                            ).model_dump(),
-                            "start_time": interp.start_time,
-                            "end_time": interp.end_time,
-                        }
-                        for interp in completed_interpretations
-                    ],
-                    "failed_results": [
-                        {
-                            "name": interp.name,
-                            "start_time": interp.start_time,
-                            "end_time": interp.end_time,
-                        }
-                        for interp in failed_interpretations
-                    ],
-                    "pending_results": [interp.name for interp in pending_interpretations],
-                    "unmatched_sequences": sorted(ums.name for ums in self.run.unmatched_sequences.all()),
-                }
-            )
+            self.send_json({"status": status})
 
     def progress_reported(self, event):
         """
@@ -360,6 +309,7 @@ class HLAToolConsumer(WebsocketConsumer):
 # Types of messages the worker might get:
 # - process_run
 
+
 class StartRunEvent(BaseModel):
     session_id: int
     run_id: int
@@ -367,7 +317,6 @@ class StartRunEvent(BaseModel):
 
 
 class HLAToolWorkerConsumer(SyncConsumer):
-
     def process_run(self, event) -> None:
         params: StartRunEvent = StartRunEvent.model_validate(event)
 
@@ -377,7 +326,9 @@ class HLAToolWorkerConsumer(SyncConsumer):
         self.run.worker_channel_name = self.channel_name
         self.run.save()
 
-        self.interpretation: Interpretation = Interpretation.get(params.interpretation_id)
+        self.interpretation: Interpretation = Interpretation.get(
+            params.interpretation_id
+        )
 
         self.controllers_group_name: str = HLAToolConsumer.channel_group_name(
             self.session
@@ -399,7 +350,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
             {
                 "type": "hla_controllers.worker_started_run",
                 "worker_channel_name": self.channel_name,
-            }
+            },
         )
 
         interpretation.status = Interpretation.RUNNING
@@ -415,9 +366,13 @@ class HLAToolWorkerConsumer(SyncConsumer):
             locus=locus,
         )
 
-        matching_standards: list[HLAStandardMatch] = self.hla_alg.get_matching_standards(
-            sequence.sequence_for_interpretation,
-            self.hla_alg.hla_standards[locus],  # FIXME do we want to tweak the mismatch threshold here?
+        matching_standards: list[HLAStandardMatch] = (
+            self.hla_alg.get_matching_standards(
+                sequence.sequence_for_interpretation,
+                self.hla_alg.hla_standards[
+                    locus
+                ],  # FIXME do we want to tweak the mismatch threshold here?
+            )
         )
         # If there are no matching standards, finish the interpretation.
         if len(matching_standards) == 0:
@@ -427,7 +382,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
             async_to_sync(self.channel_layer.group_send)(
                 self.controllers_group_name,
-                {"type": "hla_controllers.progress_reported"}
+                {"type": "hla_controllers.progress_reported"},
             )
             raise StopConsumer()
 
@@ -435,7 +390,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
             self.hla_alg.combine_standards_stepper(
                 matching_standards,
                 sequence.sequence_for_interpretation,
-                params.mismatch_tolerance
+                params.mismatch_tolerance,
             )
         )
 
@@ -462,7 +417,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 # Signal back to the controllers that we've got a result:
                 async_to_sync(self.channel_layer.group_send)(
                     HLAToolConsumer.channel_group_name(self.session),
-                    {"type": "hla_controllers.progress_reported"}
+                    {"type": "hla_controllers.progress_reported"},
                 )
 
         # Job is actually finished; do the bookkeeping.
@@ -472,6 +427,5 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         # Signal back to the caller that the interpretation is done:
         async_to_sync(self.channel_layer.group_send)(
-            self.controllers_group_name,
-            {"type": "hla_controllers.progress_reported"}
+            self.controllers_group_name, {"type": "hla_controllers.progress_reported"}
         )

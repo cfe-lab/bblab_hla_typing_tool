@@ -29,32 +29,33 @@ const hlaSocket = new WebSocket(
 
 
 hlaSocket.onmessage = function(e) {
-	const message_data = JSON.parse(e.data);
-	const job_status = message_data["status"];
-	const status_display = document.getElementById("status");
-	if (job_status == "run still in progress") {
-		status_display.innerHTML = (
+	const messageData = JSON.parse(e.data);
+	const jobStatus = messageData["status"];
+	const statusDisplay = document.getElementById("status");
+	if (jobStatus == "run still in progress") {
+		statusDisplay.innerHTML = (
 			"Already processing; cancel this run if you wish to " +
 			"discard the current analysis and start another."
 		);
-	} else if (job_status == "starting job") {
-		status_display.innerHTML = "Starting analysis....";
-	} else if (job_status == "run cancelled") {
+	} else if (jobStatus == "starting job") {
+		statusDisplay.innerHTML = "Starting analysis....";
+	} else if (jobStatus == "run cancelled") {
 		resetForm();
-		status_display.innerHTML = "Analysis cancelled.";
-	} else if (job_status == "job started") {
+		statusDisplay.innerHTML = "Analysis cancelled.";
+	} else if (jobStatus == "job started") {
 		resetForm();
-		status_display.innerHTML = "Analyzing....";
-	} else if (job_status == "single sequence run in progress") {
+		statusDisplay.innerHTML = "Analyzing....";
+	} else if (jobStatus == "single sequence run in progress") {
 		// Update the "results/possible matches/progress" sections.
 		// Maybe add a "last updated at [time] to the status?"
-	} else if (job_status == "single sequence run completed") {
+	} else if (jobStatus == "single sequence run completed") {
 		// Update the "results" section and update the status.
-	} else if (job_status == "batch interpretation running") {
-		// Update the "results/possible matches/progress" sections.
-		// Maybe add a "last updated at [time] to the status?"
-	} else if (job_status == "batch interpretation completed") {
-		// Update the "results" section and update the status.
+	} else if (
+		jobStatus == "batch interpretation running"
+		|| jobStatus == "batch interpretation completed"
+	) {
+		clearMessages();
+		retrieveBatch();
 	}
 	// FIXME we don't have any "interpretation failed" handling here or in the
 	// consumer!
@@ -74,12 +75,7 @@ function retrieveBatch() {
 		.then((response) => response.json())
 		.then(
 			(runData) => {
-				// Parse the JSON and do stuff with the data.  For each
-				// running interpretation, call some equivalent of parseResults
-				const resultsDiv = document.getElementById("result");
-				const errorsDiv = document.getElementById("error");
-				const currentlyRunningDiv = document.getElementById("currently_running");
-				const pendingDiv = document.getElementById("pending");
+				const statusDisplay = document.getElementById("status");
 
 				const completed = [];
 				const running = [];
@@ -91,6 +87,7 @@ function retrieveBatch() {
 				const badLengthSamples = [];
 				const samplesWithInvalidBases = [];
 
+				let batch_completed = true;
 				for (const interp of runData["interpretations"]) {
 					switch (interp["status"]) {
 						case "COMPLETED":
@@ -101,94 +98,131 @@ function retrieveBatch() {
 							noMatchingStandards.push(interp);
 						case "RUNNING":
 							running.push(interp);
+							batch_status = false;
 						case "PENDING":
 							pending.push(interp);
+							batch_status = false;
 					}
 				}
 
-				for (const ci of completed) {  // "ci" = completed interpretation
-					resultsDiv.appendChild(
-						buildResultElement(
-							ci.name,
-							ci.alleles_clean,
-							ci.alleles_all,
-							ci.ambiguous,
-							ci.homozygous,
-							ci.mismatch_count,
-							ci.mismatches,
-							ci.exon2,
-							ci.intron,
-							ci.exon3
-						)
-					);
-				}
+				updateBatchInterpretations(completed, running, pending);
+				updateBatchErrors(
+					unmatchedExon2s,
+					unmatchedExon3s,
+					badLengthSamples,
+					samplesWithInvalidBases,
+					noMatchingStandards
+				);
 
-				if (running.length > 0) {
-					const runningJobs = [];
-					for (const runningJob of running) {
-						runningJobs.push(
-							buildCurrentlyRunningElement(
-								runningJob.name,
-								runningJob.start_time
-							)
-						);
-					}
-					currentlyRunningDiv.appendChild(buildList(runningJobs));
+				let statusMessage = "Analysis completed."
+				if (!batch_completed) {
+					statusMessage = `Analysis running (last updated ${Date.now()})....`
 				}
-
-				if (pending.length > 0) {
-					const pendingJobs = [];
-					for (const pendingJob of pendingJobs) {
-						runningJobs.push(
-							buildCurrentlyRunningElement(
-								runningJob.name,
-								runningJob.start_time
-							)
-						);
-					}
-					currentlyRunningDiv.appendChild(buildList(runningJobs));
-				}
-
-				for (const unmatchedExon2 of unmatchedExon2s) {
-					errorsDiv.appendChild(
-						buildErrorElement(
-							`No matching exon 3 found for ${unmatchedExon2}.`
-						)
-					)
-				}
-				for (const unmatchedExon3 of unmatchedExon3s) {
-					errorsDiv.appendChild(
-						buildErrorElement(
-							`No matching exon 2 found for ${unmatchedExon3}.`
-						)
-					)
-				}
-				for (const bls of badLengthSamples) {
-					const blsMessage = (
-						`Sequence ${bls.name} is the wrong length ` +
-						`(${bls.sequence_length} bp).  Check that the ` +
-						"correct locus is selected for interpretation."
-					)
-					errorsDiv.appendChild(buildErrorElement(blsMessage))
-				}
-				for (const ib of samplesWithInvalidBases) {
-					const ibMessage = (
-						`Sequence ${ib.name} has invalid characters.`
-					)
-					errorsDiv.appendChild(buildErrorElement(ibMessage))
-				}
-
-
-				if (noMatchingStandards.length > 0) {
-					for (const nmsi of noMatchingStandards) {
-						const currNMSIDiv = buildNoMatchingStandardsElement(
-							nmsi.name
-						)
-						errorsDiv.appendChild(currNMSIDiv);
-					}
-				}
+				statusDisplay.innerHTML = statusMessage;
 			}
 		)
+}
+
+
+function updateBatchInterpretations(
+	completed,
+	running,
+	pending
+) {
+	const resultsDiv = document.getElementById("result");
+	const currentlyRunningDiv = document.getElementById("currently_running");
+	const pendingDiv = document.getElementById("pending");
+
+	for (const ci of completed) {
+		resultsDiv.appendChild(
+			buildResultElement(
+				ci.name,
+				ci.alleles_clean,
+				ci.alleles_all,
+				ci.ambiguous,
+				ci.homozygous,
+				ci.mismatch_count,
+				ci.mismatches,
+				ci.exon2,
+				ci.intron,
+				ci.exon3
+			)
+		);
+	}
+
+	if (running.length > 0) {
+		const runningJobElements = [];
+		for (const ri of running) {
+			runningJobElements.push(
+				buildTextElement(
+					`${ri.name} (started ${ri.start_time})`,
+					"currently_running"
+				);
+			);
+		}
+		currentlyRunningDiv.appendChild(buildList(runningJobElements));
+	}
+
+	if (pending.length > 0) {
+		const pendingJobElements = [];
+		for (const pending_interp of pending) {
+			runningJobs.push(
+				buildTextElement(pending_interp.name, "pending")
+			);
+		}
+		pendingDiv.appendChild(buildList(pendingJobElements));
+	}
+}
+
+
+function updateBatchErrors(
+	unmatchedExon2s,
+	unmatchedExon3s,
+	badLengthSamples,
+	samplesWithInvalidBases,
+	noMatchingStandards
+) {
+	const errorsDiv = document.getElementById("error");
+
+	for (const unmatchedExon2 of unmatchedExon2s) {
+		errorsDiv.appendChild(
+			buildTextElement(
+				`No matching exon 3 found for ${unmatchedExon2}.`,
+				"unmatched_exon2"
+			)
+		)
+	}
+	for (const unmatchedExon3 of unmatchedExon3s) {
+		errorsDiv.appendChild(
+			buildTextElement(
+				`No matching exon 2 found for ${unmatchedExon3}.`,
+				"unmatched_exon3"
+			)
+		)
+	}
+	for (const bls of badLengthSamples) {
+		const blsMessage = (
+			`Sequence ${bls.name} is the wrong length ` +
+			`(${bls.sequence_length} bp).  Check that the ` +
+			"correct locus is selected for interpretation."
+		)
+		errorsDiv.appendChild(buildTextElement(blsMessage, "bad_length"))
+	}
+	for (const ib of samplesWithInvalidBases) {
+		const ibMessage = (
+			`Sequence ${ib.name} has invalid characters.`
+		)
+		errorsDiv.appendChild(buildTextElement(ibMessage, "invalid_bases"))
+	}
+	for (const nmsi of noMatchingStandards) {
+		const nmsMessage = (
+			`No matches found for sequence ${nmsi.name} below `
+			+ "specified threshold.  Please check the locus, "
+			+ "orientation, and/or increase number of "
+			+ "mismatches."
+		)
+		errorsDiv.appendChild(buildTextElement(nmsMessage, "no_matching_standards"));
+	}
 }
 
 
@@ -199,36 +233,6 @@ function buildTextElement(messageText, className) {
 	return textDiv;
 }
 
-function buildCurrentlyRunningElement(sampleName, startTimeStr) {
-	return buildTextElement(
-		`${sampleName} (started ${startTimeStr})`,
-		"currently_running"
-	)
-}
-
-function buildPendingElement(sampleName) {
-	return buildTextElement(
-		sampleName,
-		"pending"
-	)
-}
-
-function buildErrorElement(errorText) {
-	const currErrorDiv = document.createElement("div");
-	currErrorDiv.className = "error";
-	currErrorDiv.appendChild(document.createTextNode(errorText));
-	return currErrorDiv;
-}
-
-function buildNoMatchingStandardsElement(sample_name) {
-	const nmsText = (
-		`No matches found for sequence ${sample_name} below `
-		+ "specified threshold.  Please check the locus, "
-		+ "orientation, and/or increase number of "
-		+ "mismatches."
-	)
-	return buildTextElement(nmsText, "no_matching_standards")
-}
 
 
 function removeChildren(node) {
