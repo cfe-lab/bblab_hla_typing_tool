@@ -1,8 +1,9 @@
+from operator import itemgetter
 from typing import TypedDict
 
 from django.contrib.sessions.models import Session
 from hla_algorithm.models import AllelePairs, HLAInterpretation
-from hla_algorithm.utils import sort_allele_pairs
+from hla_algorithm.utils import allele_pair_sort_key, sort_allele_pairs
 from rest_framework.serializers import (
     HyperlinkedModelSerializer,
     SerializerMethodField,
@@ -15,9 +16,23 @@ class MismatchDict(TypedDict):
     """
     This represents the format we'll serialize an HLAMismatch into.
     """
+
     index: int
     sequence_base: str
     standard_base: str
+
+
+class MatchingAllelePairDict(TypedDict):
+    """
+    This represents the format produced by DbMatchingAllelePairSerializer.
+    """
+
+    url: str
+    found_at: datetime
+    allele_1: str
+    allele_2: str
+    sequence: str
+    mismatches: dict[int, MismatchDict]
 
 
 class DbMatchingAllelePairSerializer(HyperlinkedModelSerializer):
@@ -56,7 +71,6 @@ class SerializedCombinedMismatch(TypedDict):
     expected_bases: list[str]
 
 
-
 class SerializedAllelePair(TypedDict):
     allele_1: str
     allele_2: str
@@ -71,6 +85,8 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
     homozygous = SerializerMethodField()
     mismatch_count = SerializerMethodField()
     mismatches = SerializerMethodField()
+
+    matching_allele_pairs_presentable = SerializerMethodField()
 
     class Meta:
         model = Interpretation
@@ -92,6 +108,7 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
             "homozygous",
             "mismatch_count",
             "mismatches",
+            "matching_allele_pairs_presentable",
         ]
 
     def get_alleles_clean(self, obj: Interpretation) -> str | None:
@@ -190,6 +207,33 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
 
         return serialized_mismatches
 
+    def get_matching_allele_pairs_presentable(
+        self, obj: Interpretation
+    ) -> list[MatchingAllelePairDict] | None:  # figure out the return type later
+        try:
+            interp: HLAInterpretation = obj.as_hla_interpretation
+        except RuntimeError:  # the job isn't complete
+            return None
+
+        # Decorate the matching allele pairs with the number of mismatches
+        # and the "name" (the actual allele pair, i.e. "B*57:01:03 - B*59:01:22").
+        maps_for_sorting: list[tuple[int, tuple[str, str], DbMatchingAllelePair]] = [
+            (len(map.mismatches()), (map.allele_1, map.allele_2), map)
+            for map in interp.matching_allele_pairs.all()
+        ]
+
+        # First sort by the name using the allele pair sort key provided by the
+        # HLA algorithm package:
+        maps_for_sorting.sort(
+            key=lambda decorated_ap: allele_pair_sort_key(decorated_ap[1])
+        )
+        # Then sort by the number of mismatches (ascending).
+        maps_for_sorting.sort(key=itemgetter(0))
+
+        return [
+            DbMatchingAllelePairSerializer(map).data for _, __, map in maps_for_sorting
+        ]
+
 
 class UnmatchedExon2Serializer(HyperlinkedModelSerializer):
     class Meta:
@@ -200,6 +244,7 @@ class UnmatchedExon2Serializer(HyperlinkedModelSerializer):
             "name",
         ]
 
+
 class UnmatchedExon3Serializer(HyperlinkedModelSerializer):
     class Meta:
         model = UnmatchedExon3
@@ -208,6 +253,7 @@ class UnmatchedExon3Serializer(HyperlinkedModelSerializer):
             "run",
             "name",
         ]
+
 
 class BadLengthSampleSerializer(HyperlinkedModelSerializer):
     class Meta:
@@ -218,6 +264,7 @@ class BadLengthSampleSerializer(HyperlinkedModelSerializer):
             "name",
             "sequence_length",
         ]
+
 
 class SampleWithInvalidBasesSerializer(HyperlinkedModelSerializer):
     class Meta:

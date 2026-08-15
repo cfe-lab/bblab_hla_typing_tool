@@ -45,22 +45,22 @@ hlaSocket.onmessage = function(e) {
 	} else if (jobStatus == "job started") {
 		resetForm();
 		statusDisplay.innerHTML = "Analyzing....";
-	} else if (jobStatus == "single sequence run in progress") {
-		// Update the "results/possible matches/progress" sections.
-		// Maybe add a "last updated at [time] to the status?"
-	} else if (jobStatus == "single sequence run completed") {
-		// Update the "results" section and update the status.
+	} else if (
+		jobStatus == "single sequence interpretation running"
+		|| jobStatus == "single sequence interpretation completed"
+	) {
+		clearMessages();
+		retrieveSingleSequenceAnalysis();
 	} else if (
 		jobStatus == "batch interpretation running"
 		|| jobStatus == "batch interpretation completed"
 	) {
 		clearMessages();
-		retrieveBatch();
+		retrieveBatchAnalysis();
 	}
 	// FIXME we don't have any "interpretation failed" handling here or in the
 	// consumer!
 };
-
 
 window.onunload = function () {
 	var request = new XMLHttpRequest();
@@ -69,7 +69,7 @@ window.onunload = function () {
 	return true;
 }
 
-function retrieveBatch() {
+function retrieveBatchAnalysis() {
 	runDataPromise = fetch(`run/${sessionKey}/`)
 	runDataPromise
 		.then((response) => response.json())
@@ -123,7 +123,6 @@ function retrieveBatch() {
 		)
 }
 
-
 function updateBatchInterpretations(
 	completed,
 	running,
@@ -173,7 +172,6 @@ function updateBatchInterpretations(
 		pendingDiv.appendChild(buildList(pendingJobElements));
 	}
 }
-
 
 function updateBatchErrors(
 	unmatchedExon2s,
@@ -225,6 +223,102 @@ function updateBatchErrors(
 	}
 }
 
+function retrieveSingleSequenceAnalysis() {
+	runDataPromise = fetch(`run/${sessionKey}/`)
+	runDataPromise
+		.then((response) => response.json())
+		.then(
+			(runData) => {
+				const statusDisplay = document.getElementById("status");
+				const errorsDiv = document.getElementById("error");
+				const matchingAllelePairsDiv = document.getElementById(
+					"matching_allele_pairs"
+				);
+				const interp = runData["interpretations"][0];
+
+				let analysisCompleted = false;
+				if (interp["status"] == "FAILED") {
+					errorsDiv.appendChild(
+						buildTextElement(
+							"Error: could not analyze sequence."
+						)
+					);
+					analysisCompleted = true;
+				} else if (interp["status"] == "NO_MATCHING_STANDARDS") {
+					matchingAllelePairsDiv.appendChild(
+						buildTextElement(
+							"No matches found for the sequence below the "
+							+ "specified threshold.  Please check the locus, "
+							+ "orientation, and/or increase number of "
+							+ "mismatches."
+						)
+					);
+					analysisCompleted = true;
+				} else if (interp["status"] == "PENDING") {
+					statusDisplay.innerHTML = (
+						`Waiting to start (last updated ${Date.now()})....`
+					);
+					return;
+				} else {
+					for (const map of interp["matching_allele_pairs_presentable"]) {
+						matchingAllelePairsDiv.appendChild(
+							buildMatchingAllelePairElement(
+								map["allele_1"],
+								map["allele_2"],
+								map["mismatches"],
+								interp["exon2"],
+								interp["intron"],
+								interp["exon3"]
+							)
+						);
+					}
+					if (interp["status"] == "COMPLETED") {
+						analysisCompleted = true;
+					}  // otherwise it's still running
+				}
+
+				let statusMessage = "Analysis completed."
+				if (!analysis_completed) {
+					statusMessage = `Analysis running (last updated ${Date.now()})....`
+				}
+				statusDisplay.innerHTML = statusMessage;
+			}
+		)
+}
+
+function buildMatchingAllelePairElement(
+	allele_1,
+	allele_2,
+	mismatches,  // array of objects mapping index -> {index, sequence_base, standard_base}
+	exon2,
+	intron,
+	exon3
+) {
+	const div = document.createElement("div");
+	div.className = "matching_allele_pair";
+
+	addField(div, "Classification: ", `${allele_1} - ${allele_2}`);
+	addField(div, "Mismatches: ", mismatches.length);
+
+	let mismatch_positions_zero_indexed = [];
+	if (mismatches.length > 0) {
+		let mismatchListEntries = [];
+		let mismatchIndices = mismatches.keys();
+		mismatchIndices.sort();
+		for (const mismatchIdx of mismatchIndices) {
+			const currMismatch = mismatches[mismatchIdx];
+			mismatchListEntries.push(
+				`${mismatchIdx}:${currMismatch.sequence_base}->${currMismatch.standard_base}`
+			);
+			mismatch_positions_zero_indexed.push(mismatchIdx - 1);
+		}
+		addList(div, mismatchListEntries);
+	}
+
+	displaySeq(div, exon2, intron, exon3, mismatch_positions_zero_indexed);
+
+	return div;
+}
 
 function buildTextElement(messageText, className) {
 	const textDiv = document.createElement("div");
@@ -263,41 +357,42 @@ function resetForm() {
 	clearMessages();
 }
 
-function updateAlleles() {
-	clearMessages();
-	done = false;
-	error = false;
+// FIXME we will replace this with an admin tool for uploading/updating alleles
+// function updateAlleles() {
+// 	clearMessages();
+// 	done = false;
+// 	error = false;
 
-	var request = new XMLHttpRequest();
-	request.open("GET", "cleanup.php", false);
+// 	var request = new XMLHttpRequest();
+// 	request.open("GET", "cleanup.php", false);
 
-	request.onreadystatechange = function () {
-		if (request.readyState == 4 && request.status == 200) {
-			document.getElementById("status").innerHTML="processing...";
-			var files = request.responseText.split("\n");
-			var updatesFile = files[0];
-			var techErrorsFile = files[1];
-			done = false;
-			error = false;
-			interval = setInterval(function() {
-				getOutput(techErrorsFile, "tech_error", "tech_error", parseErrorsLine,
-				"tech_error_header");
-				getOutput(updatesFile, "update", "update", parseUpdateLine,
-				"update_header");
-				if (done) {
-					clearInterval(interval);
-					if (!error) {
-						document.getElementById("status").innerHTML="done";
-					} else {
-						document.getElementById("status").innerHTML="error";
-					}
-				}
-			}, 200);
-		}
-	}
-	request.open("POST", "update.php", true);
-	request.send(null);
-}
+// 	request.onreadystatechange = function () {
+// 		if (request.readyState == 4 && request.status == 200) {
+// 			document.getElementById("status").innerHTML="processing...";
+// 			var files = request.responseText.split("\n");
+// 			var updatesFile = files[0];
+// 			var techErrorsFile = files[1];
+// 			done = false;
+// 			error = false;
+// 			interval = setInterval(function() {
+// 				getOutput(techErrorsFile, "tech_error", "tech_error", parseErrorsLine,
+// 				"tech_error_header");
+// 				getOutput(updatesFile, "update", "update", parseUpdateLine,
+// 				"update_header");
+// 				if (done) {
+// 					clearInterval(interval);
+// 					if (!error) {
+// 						document.getElementById("status").innerHTML="done";
+// 					} else {
+// 						document.getElementById("status").innerHTML="error";
+// 					}
+// 				}
+// 			}, 200);
+// 		}
+// 	}
+// 	request.open("POST", "update.php", true);
+// 	request.send(null);
+// }
 
 function switchMode(mode) {
 	clearMessages();
@@ -644,53 +739,6 @@ function buildResultElement (
 	displaySeq(div, exon2, intron, exon3, mislist);
 
 	return div;
-}
-
-function sumNames(pair) {
-	var a0 = pair[0].slice(2).split(":")
-	var a1 = pair[1].slice(2).split(":")
-
-	while (a0.length < 3) { a0.push("00"); }
-	while (a1.length < 3) { a1.push("00"); }
-
-	var sum = a0[0] + a1[0] + a0[1] + a1[1] + a0[2] + a1[2];
-	sum = sum.replace(/[NG]/g, "");
-	sum = sum.replace(/^0+/g, "");
-	return parseInt(sum);
-}
-
-function parseDetailsLine(line, resdiv) {
-	var div = document.createElement("div");
-	div.className = "result";
-
-	var row = line.split(",")
-
-	var mismatches = row[1].length > 0 ? row[1].split(";") : new Array();
-	addField(div, "Classification: ", row[0]);
-	addField(div, "Mismatches: ", mismatches.length);
-	if (row[1].length > 0) {
-		addList(div, mismatches);
-	}
-
-	var mislist = new Array();
-	for (var i=0; i<mismatches.length; i++) {
-		mislist[i] = parseInt(mismatches[i].split(":")[0])-1;
-	}
-	displaySeq(div, row[2], row[3], row[4], mislist);
-
-	var sum = sumNames(row[0].split(" - ")) + mismatches.length*10E15;
-	div.setAttribute("data-sum", sum);
-
-	var is_in = false;
-	for (var c=resdiv.firstChild; c; c=c.nextSibling) {
-		if (c.tagName != "DIV") { continue; }
-		if (c.getAttribute("data-sum")*1 > sum) {
-			is_in = true;
-			resdiv.insertBefore(div, c);
-			break;
-		}
-	}
-	if (!is_in) { resdiv.appendChild(div); }
 }
 
 function displaySeq(div, exon2, intron, exon3, mismatches) {

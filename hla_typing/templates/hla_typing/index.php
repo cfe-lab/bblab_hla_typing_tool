@@ -133,8 +133,10 @@
 			<div id="pending"></div>
 		</div>
 
-		<h2 id="detail_header" class="hidden">Possible Matches</h2>
-		<div id="detail"></div>
+		<div id="single_sequence_interpretations" class="hidden">
+			<h2 id="matching_allele_pairs_header" class="hidden">Possible Matches</h2>
+			<div id="matching_allele_pairs"></div>
+		</div>
 
 		<h2 id="update_header" class="hidden">Progress</h2>
 		<div id="update"></div>

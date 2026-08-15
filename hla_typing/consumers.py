@@ -250,7 +250,7 @@ class HLAToolConsumer(WebsocketConsumer):
             if current_interp.status == Interpretation.RUNNING:
                 self.send_json(
                     {
-                        "status": "single sequence run in progress",
+                        "status": "single sequence interpretation running",
                         "matches": [
                             {
                                 "allele_1": map.allele_1,
@@ -269,7 +269,7 @@ class HLAToolConsumer(WebsocketConsumer):
             elif current_interp.status == Interpretation.COMPLETE:
                 self.send_json(
                     {
-                        "status": "single sequence run completed",
+                        "status": "single sequence interpretation completed",
                         "result": HLAInterpretationRow.summary_row(
                             current_interp.build_interpretation()
                         ).model_dump(),
