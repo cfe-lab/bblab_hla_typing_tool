@@ -156,7 +156,7 @@ function updateBatchInterpretations(
 				buildTextElement(
 					`${ri.name} (started ${ri.start_time})`,
 					"currently_running"
-				);
+				)
 			);
 		}
 		currentlyRunningDiv.appendChild(buildList(runningJobElements));
@@ -268,7 +268,8 @@ function retrieveSingleSequenceAnalysis() {
 								map["mismatches"],
 								interp["exon2"],
 								interp["intron"],
-								interp["exon3"]
+								interp["exon3"],
+								map["found_at"]
 							)
 						);
 					}
@@ -292,7 +293,8 @@ function buildMatchingAllelePairElement(
 	mismatches,  // array of objects mapping index -> {index, sequence_base, standard_base}
 	exon2,
 	intron,
-	exon3
+	exon3,
+	found_time
 ) {
 	const div = document.createElement("div");
 	div.className = "matching_allele_pair";
@@ -316,6 +318,8 @@ function buildMatchingAllelePairElement(
 	}
 
 	displaySeq(div, exon2, intron, exon3, mismatch_positions_zero_indexed);
+
+	addField(div, "Found at: ", found_time);
 
 	return div;
 }
@@ -700,7 +704,9 @@ function buildResultElement (
 	mismatches,
 	exon2,
 	intron,
-	exon3
+	exon3,
+	start_time,
+	end_time
 ) {
 	const div = document.createElement("div");
 	div.className = "result";
@@ -737,6 +743,9 @@ function buildResultElement (
 		mislist[i] = mm["index"] - 1;  // 0-indexed
 	}
 	displaySeq(div, exon2, intron, exon3, mislist);
+
+	addField(div, "Started: ", start_time);
+	addField(div, "Finished: ", end_time);
 
 	return div;
 }
