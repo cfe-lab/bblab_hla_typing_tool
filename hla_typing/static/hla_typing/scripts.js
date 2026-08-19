@@ -4,11 +4,10 @@ var error = false;
 var seqWidth = 60;
 var seqBlockSize = 10;
 var batchMode = false;
-var update = false;
 
 // This will be embedded into the page by the view:
 const sessionKey = JSON.parse(
-	document.getElementById('session-key').textContent
+	document.getElementById('session_key').textContent
 )
 
 const hlaSocket = new WebSocket(
@@ -25,8 +24,6 @@ const hlaSocket = new WebSocket(
 // log -> "error"
 // details -> "details"
 // updates -> think it's for updating alleles
-
-
 
 hlaSocket.onmessage = function(e) {
 	const messageData = JSON.parse(e.data);
@@ -332,7 +329,6 @@ function buildTextElement(messageText, className) {
 }
 
 
-
 function removeChildren(node) {
 	while (node.hasChildNodes()) {
 		node.removeChild(node.firstChild);
@@ -361,91 +357,49 @@ function resetForm() {
 	clearMessages();
 }
 
-// FIXME we will replace this with an admin tool for uploading/updating alleles
-// function updateAlleles() {
-// 	clearMessages();
-// 	done = false;
-// 	error = false;
+const resetButton = document.getElementById("reset");
+resetButton.addEventListener("click", resetForm);
 
-// 	var request = new XMLHttpRequest();
-// 	request.open("GET", "cleanup.php", false);
-
-// 	request.onreadystatechange = function () {
-// 		if (request.readyState == 4 && request.status == 200) {
-// 			document.getElementById("status").innerHTML="processing...";
-// 			var files = request.responseText.split("\n");
-// 			var updatesFile = files[0];
-// 			var techErrorsFile = files[1];
-// 			done = false;
-// 			error = false;
-// 			interval = setInterval(function() {
-// 				getOutput(techErrorsFile, "tech_error", "tech_error", parseErrorsLine,
-// 				"tech_error_header");
-// 				getOutput(updatesFile, "update", "update", parseUpdateLine,
-// 				"update_header");
-// 				if (done) {
-// 					clearInterval(interval);
-// 					if (!error) {
-// 						document.getElementById("status").innerHTML="done";
-// 					} else {
-// 						document.getElementById("status").innerHTML="error";
-// 					}
-// 				}
-// 			}, 200);
-// 		}
-// 	}
-// 	request.open("POST", "update.php", true);
-// 	request.send(null);
-// }
 
 function switchMode(mode) {
 	clearMessages();
 	var batchTab = document.getElementById("batch_tab");
 	var singleTab = document.getElementById("single_tab");
-	var updateTab = document.getElementById("update_tab");
 	var batchModeSpan = document.getElementById("batch_mode");
 	var singleModeSpan = document.getElementById("single_mode");
-	var inputSpan = document.getElementById("input");
 	var submit = document.getElementById("submit");
-	var updateModeSpan = document.getElementById("update_mode");
 
 	if (mode == "batch") {
 		batchMode = true;
-		update = false;
 		batchModeSpan.className = "";
 		singleModeSpan.className = "hidden";
-		inputSpan.className = "";
-		updateModeSpan.className = "hidden";
 		batchTab.className = "tab_selected";
 		singleTab.className = "";
-		updateTab.className = "";
-		submit.onclick = sendForm;
 	} else if (mode == "single") {
 		batchMode = false;
-		update = false;
 		batchModeSpan.className = "hidden";
 		singleModeSpan.className = "";
-		updateModeSpan.className = "hidden";
-		inputSpan.className = "";
 		batchTab.className = "";
 		singleTab.className = "tab_selected";
-		updateTab.className = "";
-		submit.onclick = sendForm;
-	} else if (mode == "update") {
-		update = true;
-		updateModeSpan.className = "";
-		batchModeSpan.className = "hidden";
-		singleModeSpan.className = "hidden";
-		inputSpan.className = "hidden";
-		batchTab.className = "";
-		singleTab.className = "";
-		updateTab.className = "tab_selected";
-		submit.onclick = updateAlleles;
 	}
 }
 
-function validateMismatches(value) {
-	var errnode = document.getElementById("form_errors");
+const batchTab = document.getElementById("batch_tab");
+batchTab.addEventListener(
+	"click",
+	function () {switchMode("batch");}
+);
+
+const singleTab = document.getElementById("single_tab");
+singleTab.addEventListener(
+	"click",
+	function () {switchMode("single");}
+);
+
+
+function validateMismatches(changeEvent) {
+	let value = changeEvent.target.value;
+	const errnode = document.getElementById("form_errors");
 	if (isNaN(parseInt(value)) || parseInt(value) < 0) {
 		errnode.innerHTML = "Threshold must be a positive integer.";
 	} else {
@@ -455,6 +409,10 @@ function validateMismatches(value) {
 		errnode.innerHTML = "";
 	}
 }
+
+const mismatchThresholdInput = document.getElementById("threshold");
+mismatchThresholdInput.addEventListener("change", validateMismatches);
+
 
 function getInput () {
 	if (batchMode) {
@@ -503,21 +461,27 @@ function getInput () {
 	}
 }
 
-function toggleOptions (select) {
-	var letter = select.value;
-	var inputType = document.getElementById("input_type");
-	if (letter == "A") {
-		document.getElementById("input_type_choice").className = "hidden";
+function toggleOptions (changeEvent) {
+	const locus = changeEvent.target.value;
+	const inputTypeChooser = document.getElementById("input_type_choice");
+	let inputType = document.getElementById("input_type");
+	if (locus == "A") {
+		inputTypeChooser.className = "hidden";
 		inputType.value = "single";
 		toggleInputType();
 	} else {
-		document.getElementById("input_type_choice").className = "";
+		inputTypeChooser.className = "";
 	}
 }
 
-function toggleInputType(type) {
-	var single = document.getElementById("single_mode_single");
-	var linked = document.getElementById("single_mode_linked");
+const locusSelect = document.getElementById("locus");
+locusSelect.addEventListener("change", toggleOptions);
+
+
+function toggleInputType(changeEvent) {
+	const type = changeEvent.target.value;
+	const single = document.getElementById("single_mode_single");
+	const linked = document.getElementById("single_mode_linked");
 
 	if (type == "linked") {
 		linked.className = "";
@@ -527,6 +491,10 @@ function toggleInputType(type) {
 		linked.className = "hidden";
 	}
 }
+
+const inputTypeChooser = document.getElementById("input_type");
+inputTypeChooser.addEventListener("change", toggleInputType);
+
 
 function validateForm() {
 	var errnode = document.getElementById("form_errors");
@@ -567,22 +535,44 @@ function clearMessages() {
 	}
 }
 
+
+// JOB_INSTRUCTION_TYPE = Literal["batch", "single_sequence", "cancel"]
+// class HLAJobInstruction(BaseModel):
+//     instruction: JOB_INSTRUCTION_TYPE
+//     hla_allele_list_key: Optional[int] = None
+//     locus: Optional[HLA_LOCUS] = None
+//     mismatch_tolerance: Optional[int] = None
+//     input_fasta: Optional[str] = None
+
+
 function sendForm() {
 	if (!validateForm()) { return false; }
 	clearMessages();
 	done = false;
 	error = false;
 
-	var request = new XMLHttpRequest();
-	var formData = new FormData();
+	let mismatch_tolerance = 0;
+	if (!batchMode) {
+		mismatch_tolerance = document.getElementById("threshold").value;
+	}
+
+	const jobInstructions = {
+		"instruction": batchMode ? "batch" : "single_sequence",
+		"hla_allele_list_key": document.getElementById("allele_list_version").value,
+		"locus": document.getElementById("locus").value,
+		"mismatch_tolerance": mismatch_tolerance,
+		"input_fasta": getInput()
+	};
+
+	// FIXME continue from here, this is mid-refactor
 
 	formData.append("fasta_text", getInput());
-	formData.append("letter", document.getElementById("letter").value);
+	formData.append("letter", document.getElementById("locus").value);
 
 	if (!batchMode) {
 		formData.append("threshold", document.getElementById("threshold").value);
 	} else {
-		formData.append("threshold", -1);
+		formData.append("threshold", 0);
 	}
 
 	request.open("GET", "cleanup.php", false);
@@ -610,6 +600,10 @@ function sendForm() {
 	request.open("POST", "hla.php", false);
 	request.send(formData);
 }
+
+const submit = document.getElementById("submit");
+submit.addEventListener("click", sendForm);
+
 
 function getOutput(file, divid, divclass, parseLine, headerid) {
 	var request = new XMLHttpRequest();
@@ -646,26 +640,26 @@ function getOutput(file, divid, divclass, parseLine, headerid) {
 	request.send(null);
 }
 
-function getAllOutput(resultsFile, detailsFile, errorsFile, techErrorsFile) {
-	getOutput(techErrorsFile, "tech_error", "tech_error", parseErrorsLine, "tech_error_header");
-	getOutput(errorsFile, "error", "error", parseErrorsLine, "error_header");
-	if (batchMode) {
-		getOutput(resultsFile, "result", "result", parseResultsLine, "result_header");
-	} else {
-		getOutput(detailsFile, "detail", "detail", parseDetailsLine, "detail_header");
-	}
-	if (done) {
-		if (!error) {
-			clearInterval(interval);
-			if (batchMode) {
-				showDownload(resultsFile);
-			}
-		} else {
-			clearInterval(interval);
-			document.getElementById("status").innerHTML="error";
-		}
-	}
-}
+// function getAllOutput(resultsFile, detailsFile, errorsFile, techErrorsFile) {
+// 	getOutput(techErrorsFile, "tech_error", "tech_error", parseErrorsLine, "tech_error_header");
+// 	getOutput(errorsFile, "error", "error", parseErrorsLine, "error_header");
+// 	if (batchMode) {
+// 		getOutput(resultsFile, "result", "result", parseResultsLine, "result_header");
+// 	} else {
+// 		getOutput(detailsFile, "detail", "detail", parseDetailsLine, "detail_header");
+// 	}
+// 	if (done) {
+// 		if (!error) {
+// 			clearInterval(interval);
+// 			if (batchMode) {
+// 				showDownload(resultsFile);
+// 			}
+// 		} else {
+// 			clearInterval(interval);
+// 			document.getElementById("status").innerHTML="error";
+// 		}
+// 	}
+// }
 
 function showDownload(resultsFile) {
 	var request = new XMLHttpRequest();
@@ -688,11 +682,35 @@ function displayFile (files, textareaid) {
 	}
 }
 
-function parseUpdateLine(line, div) {
-	newdiv = document.createElement("div");
-	newdiv.innerHTML = line;
-	div.appendChild(newdiv);
-}
+const fastaFileChooser = document.getElementById("fasta_file");
+const fullSeqFileChooser = document.getElementById("fullseq_file");
+const exon2FileChooser = document.getElementById("exon2_file");
+const exon3FileChooser = document.getElementById("exon3_file");
+
+fastaFileChooser.addEventListener(
+	"change",
+	function (changeEvent) {
+		displayFile(changeEvent.target.files, "fasta_text");
+	}
+);
+fullSeqFileChooser.addEventListener(
+	"change",
+	function (changeEvent) {
+		displayFile(changeEvent.target.files, "fullseq");
+	}
+);
+exon2FileChooser.addEventListener(
+	"change",
+	function (changeEvent) {
+		displayFile(changeEvent.target.files, "exon2");
+	}
+);
+exon3FileChooser.addEventListener(
+	"change",
+	function (changeEvent) {
+		displayFile(changeEvent.target.files, "exon3");
+	}
+);
 
 function buildResultElement (
 	name,

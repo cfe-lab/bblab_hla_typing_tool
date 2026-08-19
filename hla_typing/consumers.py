@@ -23,7 +23,7 @@ from hla_algorithm.utils import EXON_NAME, HLA_LOCUS, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
 from .bblab_lib import HLAInterpretationRow, PairExonsResult, pair_exons
-from .models import DbMatchingAllelePair, Interpretation, Run
+from .models import DbMatchingAllelePair, HLAAlleleList, Interpretation, Run
 
 # A message that we want to send through the websocket from the frontend can be:
 # - start a batch job
@@ -44,38 +44,27 @@ JOB_INSTRUCTION_TYPE = Literal["batch", "single_sequence", "cancel"]
 
 class HLAJobInstruction(BaseModel):
     instruction: JOB_INSTRUCTION_TYPE
+    hla_allele_list_key: Optional[int] = None
     locus: Optional[HLA_LOCUS] = None
-    mismatches: Optional[int] = None
+    mismatch_tolerance: Optional[int] = None
     input_fasta: Optional[str] = None
 
     @model_validator(mode="after")
     def check_instructions_complete(self) -> Self:
         if self.instruction in ("batch", "single_sequence") and (
-            self.locus is None or self.mismatches is None or self.input_fasta is None
+            self.hla_allele_list_key is None
+            or self.locus is None
+            or self.mismatch_tolerance is None
+            or self.input_fasta is None
         ):
             raise ValueError(
-                "Locus, mismatch tolerance, and sequences must all be specified"
+                "HLA allele list, locus, mismatch tolerance, and sequences "
+                "must all be specified"
             )
         return self
 
 
 class HLAToolConsumer(WebsocketConsumer):
-    @staticmethod
-    def channel_group_name(session: Session) -> str:
-        return f"hla_tool_{session.id}"
-
-    def get_run_and_report_status(self):
-        """
-        Attach to the existing run to this session if there is one.
-
-        :param self: Description
-        """
-        try:
-            self.run = Run.objects.get(session=self.session)
-            self.report_status()
-        except Run.DoesNotExist:
-            pass
-
     def connect(self):
         self.accept()
         self.session: Session = self.scope["session"]
@@ -96,9 +85,24 @@ class HLAToolConsumer(WebsocketConsumer):
             self.channel_name,
         )
 
+    @staticmethod
+    def channel_group_name(session: Session) -> str:
+        return f"hla_tool_{session.id}"
+
+    def get_run_and_report_status(self):
+        """
+        Attach to the existing run to this session if there is one.
+
+        :param self: Description
+        """
+        try:
+            self.run = Run.objects.get(session=self.session)
+            self.report_status()
+        except Run.DoesNotExist:
+            pass
+
     def create_run(
         self,
-        session: Session,
         job_instruction: HLAJobInstruction,
     ) -> Run:
         """
@@ -107,24 +111,32 @@ class HLAToolConsumer(WebsocketConsumer):
         Note that this does not run as a transaction; rather, the calling
         function should wrap it if desired.
         """
+
+        # Load the desired HLA allele list:
+        hla_allele_list: HLAAlleleList = HLAAlleleList.objects.get(
+            job_instruction.hla_allele_list_key
+        )
+        with hla_allele_list.standards_yaml:
+            ls: LoadedStandards = HLAAlgorithm.read_hla_standards(
+                hla_allele_list.standards_yaml
+            )
+        example_standard_names: dict[HLA_LOCUS, str] = {
+            "A": sorted(ls.standards["A"].keys())[0],
+            "B": sorted(ls.standards["B"].keys())[0],
+            "C": sorted(ls.standards["C"].keys())[0],
+        }
+
         self.run: Run = Run(
-            session=self.scope["session"],
+            session=self.session,
             mode=job_instruction.instruction,
+            hla_allele_list=hla_allele_list,
         )
         self.run.save()
-
-        # FIXME we should make this configurable
-        loaded_standards: LoadedStandards = HLAAlgorithm.load_default_hla_standards()
-        example_standard_names: dict[HLA_LOCUS, str] = {
-            "A": sorted(loaded_standards.standards["A"].keys())[0],
-            "B": sorted(loaded_standards.standards["B"].keys())[0],
-            "C": sorted(loaded_standards.standards["C"].keys())[0],
-        }
 
         result: PairExonsResult = pair_exons(
             Bio.SeqIO.parse(StringIO(job_instruction.input_fasta), "fasta"),
             job_instruction.locus,
-            loaded_standards.standards[job_instruction.locus][
+            ls.standards[job_instruction.locus][
                 example_standard_names[job_instruction.locus]
             ],
         )
@@ -149,7 +161,7 @@ class HLAToolConsumer(WebsocketConsumer):
                 exon2=input_seq.two,
                 intron=input_seq.intron,
                 exon3=input_seq.three,
-                locus=job_instruction.locus,
+                mismatch_tolerance=job_instruction.mismatch_tolerance,
             )
 
         return self.run
@@ -204,7 +216,7 @@ class HLAToolConsumer(WebsocketConsumer):
                     self.run.delete()
 
                 # This populates self.run and self.interpretations.
-                self.create_run(self.scope["session"], received)
+                self.create_run(received)
 
             # Kick off the job:
             self.send_json({"status": "starting job"})

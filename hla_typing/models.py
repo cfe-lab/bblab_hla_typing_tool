@@ -31,13 +31,22 @@ class Run(models.Model):
         SINGLE_SEQUENCE: "single sequence",
     }
 
+    # Possible values for the locus of the sequences in the run:
+    A: str = "A"
+    B: str = "B"
+    C: str = "C"
+    LOCI: dict[str, str] = {
+        A: "A",
+        B: "B",
+        C: "C",
+    }
+
     session = models.ForeignKey(Session, on_delete=models.CASCADE, unique=True)
-
     creation_time = models.DateTimeField(auto_now_add=True)
-
     worker_channel_name = models.CharField(max_length=500, default="")
     mode = models.CharField(max_length=20, choices=JOB_TYPES, default=SINGLE_SEQUENCE)
-
+    locus = models.CharField(max_length=1, choices=LOCI)
+    hla_allele_list = models.ForeignKey(HLAAlleleList)
     cancelled = models.BooleanField(null=False, default=False)
 
     def _first_with_status(self, status: str) -> Optional[Interpretation]:
@@ -125,16 +134,6 @@ class Interpretation(models.Model):
         STOPPED: "stopped",
     }
 
-    # Possible values for the locus of the sequence:
-    A: str = "A"
-    B: str = "B"
-    C: str = "C"
-    LOCI: dict[str, str] = {
-        A: "A",
-        B: "B",
-        C: "C",
-    }
-
     run = models.ForeignKey(
         Run, on_delete=models.CASCADE, related_name="interpretations"
     )
@@ -149,7 +148,6 @@ class Interpretation(models.Model):
     exon2 = models.CharField(max_length=500)
     intron = models.CharField(max_length=1000)
     exon3 = models.CharField(max_length=500)
-    locus = models.CharField(max_length=1, choices=LOCI)
 
     # "Positive" is a misnomer; this allows 0.
     mismatch_tolerance = models.PositiveIntegerField(default=0)
@@ -160,7 +158,7 @@ class Interpretation(models.Model):
             intron=nuc2bin(self.intron),
             three=nuc2bin(self.exon3),
             name=self.name,
-            locus=cast(HLA_LOCUS, self.locus),
+            locus=cast(HLA_LOCUS, self.run.locus),
         )
 
     @cached_property  # DOES THIS ACTUALLY WORK IF AN EXCEPTION IS RAISED?
@@ -186,7 +184,7 @@ class Interpretation(models.Model):
                     mismatches=HLAAlgorithm.get_mismatches(
                         combined_std.standard_bin,
                         self.get_hla_sequence().sequence_for_interpretation,
-                        cast(HLA_LOCUS, self.locus),
+                        cast(HLA_LOCUS, self.run.locus),
                     ),
                 )
                 for combined_std in combined_standards_and_counts
@@ -225,7 +223,7 @@ class DbMatchingAllelePair(models.Model):
         return HLAAlgorithm.get_mismatches(
             nuc2bin(self.sequence),
             self.interpretation.get_hla_sequence().sequence_for_interpretation,
-            cast(HLA_LOCUS, self.interpretation.locus),
+            cast(HLA_LOCUS, self.interpretation.run.locus),
         )
 
     @cached_property
@@ -236,3 +234,8 @@ class DbMatchingAllelePair(models.Model):
             allele_1=self.allele_1,
             allele_2=self.allele_2,
         )
+
+
+class HLAAlleleList(models.Model):
+    name = models.CharField(max_length=500, default="")
+    standards_yaml = models.FileField()
