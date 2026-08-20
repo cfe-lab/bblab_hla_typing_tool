@@ -2,6 +2,7 @@
 from django.contrib.sessions.models import Session
 from django.shortcuts import render
 from rest_framework import mixins, permissions, viewsets
+from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
@@ -39,10 +40,17 @@ class RunViewSet(
     queryset = Run.objects.prefetch_related(
         "interpretations",
         "interpretations__matching_allele_pairs",
-        "unmatched_sequences",
+        "unmatched_exon2s",
+        "unmatched_exon3s",
+        "bad_length_samples",
+        "samples_with_invalid_bases",
     )
     permission_classes = [SessionPermission]
     lookup_field = "session"
 
     def perform_create(self, serializer):
         serializer.save(session=Session.get(self.request.session["session_key"]))
+
+    @action(detail=True)
+    def get_csv(self, request, session=None):
+        run: Run = self.get_object()  # FIXME continue from here
