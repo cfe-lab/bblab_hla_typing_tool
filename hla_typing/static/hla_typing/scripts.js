@@ -1,9 +1,9 @@
-var interval = 0;
-var done = false;
-var error = false;
-var seqWidth = 60;
-var seqBlockSize = 10;
-var batchMode = false;
+const intervalTime = 60000;  // refresh once per minute
+const seqWidth = 60;
+const seqBlockSize = 10;
+
+let refreshTimer = null;
+let batchMode = false;
 
 // This will be embedded into the page by the view:
 const sessionKey = JSON.parse(
@@ -18,109 +18,196 @@ const hlaSocket = new WebSocket(
 	+ '/'
 );
 
-// In the original:
-// stdout -> "results"
-// stderr -> "techerror"
-// log -> "error"
-// details -> "details"
-// updates -> think it's for updating alleles
-
-hlaSocket.onmessage = function(e) {
-	const messageData = JSON.parse(e.data);
-	const jobStatus = messageData["status"];
-	const statusDisplay = document.getElementById("status");
-	if (jobStatus == "run still in progress") {
-		statusDisplay.innerHTML = (
-			"Already processing; cancel this run if you wish to " +
-			"discard the current analysis and start another."
-		);
-	} else if (jobStatus == "starting job") {
-		statusDisplay.innerHTML = "Starting analysis....";
-	} else if (jobStatus == "run cancelled") {
-		resetForm();
-		statusDisplay.innerHTML = "Analysis cancelled.";
-	} else if (jobStatus == "job started") {
-		resetForm();
-		statusDisplay.innerHTML = "Analyzing....";
-	} else if (
-		jobStatus == "single sequence interpretation running"
-		|| jobStatus == "single sequence interpretation completed"
-	) {
-		clearMessages();
-		retrieveSingleSequenceAnalysis();
-	} else if (
-		jobStatus == "batch interpretation running"
-		|| jobStatus == "batch interpretation completed"
-	) {
-		clearMessages();
-		retrieveBatchAnalysis();
+hlaSocket.addEventListener(
+	"message",
+	function(e) {
+		const messageData = JSON.parse(e.data);
+		const jobStatus = messageData["status"];
+		const statusDisplay = document.getElementById("status");
+		if (jobStatus == "run still in progress") {
+			statusDisplay.innerHTML = (
+				"Already processing; cancel this run if you wish to " +
+				"discard the current analysis and start another."
+			);
+		} else if (jobStatus == "starting job") {
+			statusDisplay.innerHTML = "Starting analysis....";
+		} else if (jobStatus == "run cancelled") {
+			resetForm();
+			statusDisplay.innerHTML = "Analysis cancelled.";
+		} else if (jobStatus == "job started") {
+			resetForm();
+			statusDisplay.innerHTML = "Analyzing....";
+		} else if (
+			jobStatus == "single sequence interpretation running"
+			|| jobStatus == "single sequence interpretation completed"
+			|| jobStatus == "batch interpretation running"
+			|| jobStatus == "batch interpretation completed"
+		) {
+			refreshAnalysis();
+			if (refreshTimer) {
+				clearInterval(refreshTimer);
+			}
+			if (
+				jobStatus == "single sequence interpretation running"
+				|| jobStatus == "batch interpretation running"
+			) {
+				refreshTimer = setInterval(refreshAnalysis, intervalTime);
+			}
+		}
+		// FIXME we don't have any "interpretation failed" handling here or in the
+		// consumer!
 	}
-	// FIXME we don't have any "interpretation failed" handling here or in the
-	// consumer!
-};
+);
 
-window.onunload = function () {
-	var request = new XMLHttpRequest();
-	request.open("GET", "cleanup.php", false);
-	request.send(null);
-	return true;
+
+function submitJob() {
+	if (!validateForm()) { return false; }
+	clearMessages();
+
+	const statusDisplay = document.getElementById("status");
+	statusDisplay.innerHTML = "Submitting data for analysis....";
+
+	let mismatch_tolerance = 0;
+	if (!batchMode) {
+		mismatch_tolerance = document.getElementById("threshold").value;
+	}
+
+	const jobInstructions = {
+		"instruction": batchMode ? "batch" : "single_sequence",
+		"hla_allele_list_key": document.getElementById("allele_list_version").value,
+		"locus": document.getElementById("locus").value,
+		"mismatch_tolerance": mismatch_tolerance,
+		"input_fasta": getInput()
+	};
+
+	hlaSocket.send(JSON.stringify(jobInstructions));
+	// Set a timer to refresh results in case we don't hear back from the
+	// socket.
+	refreshTimer = setInterval(refreshAnalysis, intervalTime);
 }
 
-function retrieveBatchAnalysis() {
+const submit = document.getElementById("submit");
+submit.addEventListener("click", submitJob);
+
+
+function displayBatchAnalysis(batchAnalysisData) {
+	const statusDisplay = document.getElementById("status");
+	const completed = [];
+	const running = [];
+	const failed = [];
+	const noMatchingStandards = [];
+	const pending = [];
+
+	let batchCompleted = true;
+	for (const interp of batchAnalysisData["interpretations"]) {
+		switch (interp["status"]) {
+			case "COMPLETED":
+				completed.push(interp);
+			case "FAILED":
+				failed.push(interp);
+			case "NO_MATCHING_STANDARDS":
+				noMatchingStandards.push(interp);
+			case "RUNNING":
+				running.push(interp);
+				batchCompleted = false;
+			case "PENDING":
+				pending.push(interp);
+				batchCompleted = false;
+		}
+	}
+
+	displayBatchInterpretations(completed, running, pending);
+	displayBatchErrors(
+		batchAnalysisData["unmatched_exon2s"],
+		batchAnalysisData["unmatched_exon3s"],
+		batchAnalysisData["bad_length_samples"],
+		batchAnalysisData["samples_with_invalid_bases"],
+		noMatchingStandards
+	);
+
+	let statusMessage = "Analysis completed."
+	if (!batchCompleted) {
+		statusMessage = `Analysis running (last updated ${Date.now()})....`
+	}
+	statusDisplay.innerHTML = statusMessage;
+}
+
+function displaySingleSequenceAnalysis(ssAnalysisData) {
+	const statusDisplay = document.getElementById("status");
+	const errorsDiv = document.getElementById("error");
+	const matchingAllelePairsDiv = document.getElementById(
+		"matching_allele_pairs"
+	);
+	const interp = runData["interpretations"][0];
+
+	let analysisStarted = true;
+	let analysisCompleted = false;
+	if (interp["status"] == "FAILED") {
+		errorsDiv.appendChild(
+			buildTextElement(
+				"Error: could not analyze sequence."
+			)
+		);
+		analysisCompleted = true;
+	} else if (interp["status"] == "NO_MATCHING_STANDARDS") {
+		matchingAllelePairsDiv.appendChild(
+			buildTextElement(
+				"No matches found for the sequence below the "
+				+ "specified threshold.  Please check the locus, "
+				+ "orientation, and/or increase number of "
+				+ "mismatches."
+			)
+		);
+		analysisCompleted = true;
+	} else if (interp["status"] == "PENDING") {
+		analysisStarted = false;
+	} else {
+		for (const map of interp["matching_allele_pairs_presentable"]) {
+			matchingAllelePairsDiv.appendChild(
+				buildMatchingAllelePairElement(
+					map["allele_1"],
+					map["allele_2"],
+					map["mismatches"],
+					interp["exon2"],
+					interp["intron"],
+					interp["exon3"],
+					map["found_at"]
+				)
+			);
+		}
+		if (interp["status"] == "COMPLETED") {
+			analysisCompleted = true;
+		}  // otherwise it's still running
+	}
+
+	let statusMessage = "Analysis completed.";
+	if (!analysisCompleted) {
+		statusMessage = `Analysis running (last updated ${Date.now()})....`;
+	} else if (!analysisStarted) {
+		statusMessage = `Waiting to start (last updated ${Date.now()})....`;
+	}
+	statusDisplay.innerHTML = statusMessage;
+}
+
+function refreshAnalysis() {
+	clearMessages();
 	runDataPromise = fetch(`run/${sessionKey}/`)
 	runDataPromise
 		.then((response) => response.json())
 		.then(
 			(runData) => {
-				const statusDisplay = document.getElementById("status");
+				let analysisCompleted = false;
 
-				const completed = [];
-				const running = [];
-				const failed = [];
-				const noMatchingStandards = [];
-				const pending = [];
-				const unmatchedExon2s = [];
-				const unmatchedExon3s = [];
-				const badLengthSamples = [];
-				const samplesWithInvalidBases = [];
-
-				let batch_completed = true;
-				for (const interp of runData["interpretations"]) {
-					switch (interp["status"]) {
-						case "COMPLETED":
-							completed.push(interp);
-						case "FAILED":
-							failed.push(interp);
-						case "NO_MATCHING_STANDARDS":
-							noMatchingStandards.push(interp);
-						case "RUNNING":
-							running.push(interp);
-							batch_status = false;
-						case "PENDING":
-							pending.push(interp);
-							batch_status = false;
-					}
+				if (runData["mode"] == "batch") {
+					analysisCompleted = displayBatchAnalysis(runData);
+				} else {
+					analysisCompleted = displaySingleSequenceAnalysis(runData);
 				}
-
-				updateBatchInterpretations(completed, running, pending);
-				updateBatchErrors(
-					unmatchedExon2s,
-					unmatchedExon3s,
-					badLengthSamples,
-					samplesWithInvalidBases,
-					noMatchingStandards
-				);
-
-				let statusMessage = "Analysis completed."
-				if (!batch_completed) {
-					statusMessage = `Analysis running (last updated ${Date.now()})....`
-				}
-				statusDisplay.innerHTML = statusMessage;
 			}
 		)
 }
 
-function updateBatchInterpretations(
+function displayBatchInterpretations(
 	completed,
 	running,
 	pending
@@ -170,7 +257,7 @@ function updateBatchInterpretations(
 	}
 }
 
-function updateBatchErrors(
+function displayBatchErrors(
 	unmatchedExon2s,
 	unmatchedExon3s,
 	badLengthSamples,
@@ -218,70 +305,6 @@ function updateBatchErrors(
 		)
 		errorsDiv.appendChild(buildTextElement(nmsMessage, "no_matching_standards"));
 	}
-}
-
-function retrieveSingleSequenceAnalysis() {
-	runDataPromise = fetch(`run/${sessionKey}/`)
-	runDataPromise
-		.then((response) => response.json())
-		.then(
-			(runData) => {
-				const statusDisplay = document.getElementById("status");
-				const errorsDiv = document.getElementById("error");
-				const matchingAllelePairsDiv = document.getElementById(
-					"matching_allele_pairs"
-				);
-				const interp = runData["interpretations"][0];
-
-				let analysisCompleted = false;
-				if (interp["status"] == "FAILED") {
-					errorsDiv.appendChild(
-						buildTextElement(
-							"Error: could not analyze sequence."
-						)
-					);
-					analysisCompleted = true;
-				} else if (interp["status"] == "NO_MATCHING_STANDARDS") {
-					matchingAllelePairsDiv.appendChild(
-						buildTextElement(
-							"No matches found for the sequence below the "
-							+ "specified threshold.  Please check the locus, "
-							+ "orientation, and/or increase number of "
-							+ "mismatches."
-						)
-					);
-					analysisCompleted = true;
-				} else if (interp["status"] == "PENDING") {
-					statusDisplay.innerHTML = (
-						`Waiting to start (last updated ${Date.now()})....`
-					);
-					return;
-				} else {
-					for (const map of interp["matching_allele_pairs_presentable"]) {
-						matchingAllelePairsDiv.appendChild(
-							buildMatchingAllelePairElement(
-								map["allele_1"],
-								map["allele_2"],
-								map["mismatches"],
-								interp["exon2"],
-								interp["intron"],
-								interp["exon3"],
-								map["found_at"]
-							)
-						);
-					}
-					if (interp["status"] == "COMPLETED") {
-						analysisCompleted = true;
-					}  // otherwise it's still running
-				}
-
-				let statusMessage = "Analysis completed."
-				if (!analysis_completed) {
-					statusMessage = `Analysis running (last updated ${Date.now()})....`
-				}
-				statusDisplay.innerHTML = statusMessage;
-			}
-		)
 }
 
 function buildMatchingAllelePairElement(
@@ -350,9 +373,6 @@ function resetForm() {
 	resetFile("fullseq_file");
 	resetFile("exon2_file");
 	resetFile("exon3_file");
-
-	var request = new XMLHttpRequest();
-	// request.open("GET", "cleanup.php", false);
 
 	clearMessages();
 }
@@ -535,131 +555,6 @@ function clearMessages() {
 	}
 }
 
-
-// JOB_INSTRUCTION_TYPE = Literal["batch", "single_sequence", "cancel"]
-// class HLAJobInstruction(BaseModel):
-//     instruction: JOB_INSTRUCTION_TYPE
-//     hla_allele_list_key: Optional[int] = None
-//     locus: Optional[HLA_LOCUS] = None
-//     mismatch_tolerance: Optional[int] = None
-//     input_fasta: Optional[str] = None
-
-
-function sendForm() {
-	if (!validateForm()) { return false; }
-	clearMessages();
-	done = false;
-	error = false;
-
-	let mismatch_tolerance = 0;
-	if (!batchMode) {
-		mismatch_tolerance = document.getElementById("threshold").value;
-	}
-
-	const jobInstructions = {
-		"instruction": batchMode ? "batch" : "single_sequence",
-		"hla_allele_list_key": document.getElementById("allele_list_version").value,
-		"locus": document.getElementById("locus").value,
-		"mismatch_tolerance": mismatch_tolerance,
-		"input_fasta": getInput()
-	};
-
-	// FIXME continue from here, this is mid-refactor
-
-	formData.append("fasta_text", getInput());
-	formData.append("letter", document.getElementById("locus").value);
-
-	if (!batchMode) {
-		formData.append("threshold", document.getElementById("threshold").value);
-	} else {
-		formData.append("threshold", 0);
-	}
-
-	request.open("GET", "cleanup.php", false);
-
-	request.onreadystatechange = function () {
-		if (request.readyState == 4 && request.status == 200) {
-			document.getElementById("status").innerHTML="processing...";
-			var files = request.responseText.split("\n");
-			var resultsFile = files[0];
-			var detailsFile = files[1];
-			var techErrorsFile = files[2];
-			var errorsFile = files[3];
-			done = false;
-			error = false;
-			document.getElementById("tech_error").setAttribute("data-lines", 0);
-			document.getElementById("error").setAttribute("data-lines", 0);
-			document.getElementById("result").setAttribute("data-lines", 0);
-			document.getElementById("detail").setAttribute("data-lines", 0);
-			document.getElementById("update").setAttribute("data-lines", 0);
-			interval = setInterval(function() {
-				getAllOutput(resultsFile, detailsFile, errorsFile, techErrorsFile);
-			}, 1000);
-		}
-	}
-	request.open("POST", "hla.php", false);
-	request.send(formData);
-}
-
-const submit = document.getElementById("submit");
-submit.addEventListener("click", sendForm);
-
-
-function getOutput(file, divid, divclass, parseLine, headerid) {
-	var request = new XMLHttpRequest();
-	request.onreadystatechange = function () {
-		if (request.readyState == 4 && request.status == 200) {
-			var lines = request.responseText.split("\n");
-			var	resdiv = document.getElementById(divid);
-			var newlines = lines.length-1;
-			var oldlines = resdiv.getAttribute("data-lines");
-			for (var i=oldlines; i<newlines; ++i) {
-				if (divid == "error" || divid == "tech_error") {
-					line = lines[i*1];
-				} else {
-					line = lines[i*1+2];
-				}
-				if (line.slice(0, 4) == "Done") {
-					done = true;
-					document.getElementById("status").innerHTML=line;
-					return;
-				} else if (line) {
-					document.getElementById(headerid).className -= "hidden";
-					parseLine(line, resdiv);
-					if (divid == "tech_error") {
-						done = true;
-						error = true;
-					}
-					var lines = resdiv.getAttribute("data-lines")*1;
-					resdiv.setAttribute("data-lines", lines+1);
-				}
-			}
-		}
-	}
-	request.open("GET", file, true);
-	request.send(null);
-}
-
-// function getAllOutput(resultsFile, detailsFile, errorsFile, techErrorsFile) {
-// 	getOutput(techErrorsFile, "tech_error", "tech_error", parseErrorsLine, "tech_error_header");
-// 	getOutput(errorsFile, "error", "error", parseErrorsLine, "error_header");
-// 	if (batchMode) {
-// 		getOutput(resultsFile, "result", "result", parseResultsLine, "result_header");
-// 	} else {
-// 		getOutput(detailsFile, "detail", "detail", parseDetailsLine, "detail_header");
-// 	}
-// 	if (done) {
-// 		if (!error) {
-// 			clearInterval(interval);
-// 			if (batchMode) {
-// 				showDownload(resultsFile);
-// 			}
-// 		} else {
-// 			clearInterval(interval);
-// 			document.getElementById("status").innerHTML="error";
-// 		}
-// 	}
-// }
 
 function showDownload(resultsFile) {
 	var request = new XMLHttpRequest();

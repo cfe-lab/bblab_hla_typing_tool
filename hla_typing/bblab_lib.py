@@ -271,9 +271,9 @@ class HLAInterpretationRow(BaseModel):
         )
 
 
-class HLAMismatchRow(BaseModel):
+class MatchingAllelePairRow(BaseModel):
     """
-    Represents the row for an HLA mismatch in a table.
+    Represents a table row for a matching HLA allele pair.
     """
 
     allele: str
@@ -283,7 +283,9 @@ class HLAMismatchRow(BaseModel):
     exon3: str
 
     @classmethod
-    def mismatch_rows(cls, interpretation: HLAInterpretation) -> list["HLAMismatchRow"]:
+    def mismatch_rows(
+        cls, interpretation: HLAInterpretation
+    ) -> list["MatchingAllelePairRow"]:
         # First, sort by the combined standard:
         all_mismatches: list[tuple[int, HLACombinedStandard, list[HLAMismatch]]] = (
             sorted(
@@ -297,18 +299,19 @@ class HLAMismatchRow(BaseModel):
         # Then, sort by the number of mismatches:
         all_mismatches.sort(key=itemgetter(0))
 
-        rows: list["HLAMismatchRow"] = []
+        rows: list["MatchingAllelePairRow"] = []
         for _, combined_std, mismatches in all_mismatches:
             sorted_mismatches: list[HLAMismatch] = sorted(
                 mismatches, key=attrgetter("index")
             )
-            curr_row: "HLAMismatchRow" = cls(
-                allele=combined_std.get_allele_pair_str(),
-                mismatches=";".join([str(x) for x in sorted_mismatches]),
-                exon2=interpretation.hla_sequence.exon2_str,
-                intron=interpretation.hla_sequence.intron_str,
-                exon3=interpretation.hla_sequence.exon3_str,
+            rows.append(
+                cls(
+                    allele=combined_std.get_allele_pair_str(),
+                    mismatches=";".join([str(x) for x in sorted_mismatches]),
+                    exon2=interpretation.hla_sequence.exon2_str,
+                    intron=interpretation.hla_sequence.intron_str,
+                    exon3=interpretation.hla_sequence.exon3_str,
+                )
             )
-            rows.append(curr_row)
 
         return rows

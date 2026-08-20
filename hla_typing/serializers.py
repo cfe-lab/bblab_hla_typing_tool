@@ -1,7 +1,7 @@
+from datetime import datetime
 from operator import itemgetter
 from typing import TypedDict
 
-from django.contrib.sessions.models import Session
 from hla_algorithm.models import AllelePairs, HLAInterpretation
 from hla_algorithm.utils import allele_pair_sort_key, sort_allele_pairs
 from rest_framework.serializers import (
@@ -9,7 +9,15 @@ from rest_framework.serializers import (
     SerializerMethodField,
 )
 
-from .models import DbMatchingAllelePair, Interpretation, Run, UnmatchedSequence
+from .models import (
+    BadLengthSample,
+    DbMatchingAllelePair,
+    Interpretation,
+    Run,
+    SampleWithInvalidBases,
+    UnmatchedExon2,
+    UnmatchedExon3,
+)
 
 
 class MismatchDict(TypedDict):
@@ -283,9 +291,6 @@ class RunSerializer(HyperlinkedModelSerializer):
     samples_with_invalid_bases = SampleWithInvalidBasesSerializer(many=True)
     interpretations = InterpretationSerializer(many=True)
 
-    # currently_running = SerializerMethodField()
-    # is_complete = SerializerMethodField()
-
     class Meta:
         model = Run
         fields = [
@@ -300,15 +305,4 @@ class RunSerializer(HyperlinkedModelSerializer):
             "bad_length_samples",
             "samples_with_invalid_bases",
             "interpretations",
-            # "currently_running",
-            # "is_complete",
         ]
-
-    # def get_currently_running(self, obj: Run) -> int | None:
-    #     curr_interp = obj.currently_running():
-    #     if curr_interp is not None:
-    #         return curr_interp.index
-    #     return None
-
-    # def get_is_complete(self, obj: Run) -> bool:
-    #     return obj.is_complete()
