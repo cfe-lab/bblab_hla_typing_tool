@@ -23,7 +23,7 @@
 		<div id="main">
 			<!-- Stuff common to both modes. -->
 			<form id="main_form" enctype="multipart/form-data" method="post">
-				<input id="session_key" type="hidden" value="" />
+				<input id="session_key" type="hidden" value="{{ session_key }}" />
 				<div id="run_options">
 					<h2>Sequence Input</h2>
 					<label>HLA Locus:</label>
@@ -105,7 +105,7 @@
 		<span id="status"></span>
 
 		<br/>
-		<a id="download" class="hidden" target="_blank">Download csv</a>
+		<a id="download" class="hidden" download="hla_results.csv">Download CSV</a>
 
 		<h2 id="tech_error_header" class="hidden">Technical Errors</h2>
 		<div id="tech_error"></div>

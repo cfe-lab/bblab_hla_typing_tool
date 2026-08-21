@@ -4,18 +4,16 @@ const seqBlockSize = 10;
 
 let refreshTimer = null;
 let batchMode = false;
+let resultsBlob = null;
+let resultsURL = null;
 
 // This will be embedded into the page by the view:
 const sessionKey = JSON.parse(
 	document.getElementById('session_key').textContent
-)
+);
 
 const hlaSocket = new WebSocket(
-	'ws://'
-	+ window.location.host
-	+ '/ws/hla/'
-	+ sessionKey
-	+ '/'
+	`ws://${window.location.host}/ws/hla/${sessionKey}/`
 );
 
 hlaSocket.addEventListener(
@@ -63,6 +61,7 @@ hlaSocket.addEventListener(
 function submitJob() {
 	if (!validateForm()) { return false; }
 	clearMessages();
+	clearDownload();
 
 	const statusDisplay = document.getElementById("status");
 	statusDisplay.innerHTML = "Submitting data for analysis....";
@@ -99,10 +98,12 @@ function displayBatchAnalysis(batchAnalysisData) {
 	const pending = [];
 
 	let batchCompleted = true;
+	let batchNonTrivial = false;
 	for (const interp of batchAnalysisData["interpretations"]) {
 		switch (interp["status"]) {
 			case "COMPLETED":
 				completed.push(interp);
+				batchNonTrivial = true;
 			case "FAILED":
 				failed.push(interp);
 			case "NO_MATCHING_STANDARDS":
@@ -125,9 +126,12 @@ function displayBatchAnalysis(batchAnalysisData) {
 		noMatchingStandards
 	);
 
-	let statusMessage = "Analysis completed."
-	if (!batchCompleted) {
-		statusMessage = `Analysis running (last updated ${Date.now()})....`
+	let statusMessage = `Analysis running (last updated ${Date.now()})....`;
+	if (batchCompleted) {
+		statusMessage = "Analysis completed.";
+		if (batchNonTrivial) {
+			showDownload();
+		}
 	}
 	statusDisplay.innerHTML = statusMessage;
 }
@@ -180,9 +184,12 @@ function displaySingleSequenceAnalysis(ssAnalysisData) {
 		}  // otherwise it's still running
 	}
 
-	let statusMessage = "Analysis completed.";
-	if (!analysisCompleted) {
-		statusMessage = `Analysis running (last updated ${Date.now()})....`;
+	let statusMessage = `Waiting to start (last updated ${Date.now()})....`;
+	if (analysisCompleted) {
+		statusMessage = "Analysis complete.";
+		if (interp["status"] == "COMPLETED") {
+			showDownload();
+		}
 	} else if (!analysisStarted) {
 		statusMessage = `Waiting to start (last updated ${Date.now()})....`;
 	}
@@ -196,12 +203,10 @@ function refreshAnalysis() {
 		.then((response) => response.json())
 		.then(
 			(runData) => {
-				let analysisCompleted = false;
-
 				if (runData["mode"] == "batch") {
-					analysisCompleted = displayBatchAnalysis(runData);
+					displayBatchAnalysis(runData);
 				} else {
-					analysisCompleted = displaySingleSequenceAnalysis(runData);
+					displaySingleSequenceAnalysis(runData);
 				}
 			}
 		)
@@ -272,7 +277,7 @@ function displayBatchErrors(
 				`No matching exon 3 found for ${unmatchedExon2}.`,
 				"unmatched_exon2"
 			)
-		)
+		);
 	}
 	for (const unmatchedExon3 of unmatchedExon3s) {
 		errorsDiv.appendChild(
@@ -280,21 +285,21 @@ function displayBatchErrors(
 				`No matching exon 2 found for ${unmatchedExon3}.`,
 				"unmatched_exon3"
 			)
-		)
+		);
 	}
 	for (const bls of badLengthSamples) {
 		const blsMessage = (
 			`Sequence ${bls.name} is the wrong length ` +
 			`(${bls.sequence_length} bp).  Check that the ` +
 			"correct locus is selected for interpretation."
-		)
-		errorsDiv.appendChild(buildTextElement(blsMessage, "bad_length"))
+		);
+		errorsDiv.appendChild(buildTextElement(blsMessage, "bad_length"));
 	}
 	for (const ib of samplesWithInvalidBases) {
 		const ibMessage = (
 			`Sequence ${ib.name} has invalid characters.`
-		)
-		errorsDiv.appendChild(buildTextElement(ibMessage, "invalid_bases"))
+		);
+		errorsDiv.appendChild(buildTextElement(ibMessage, "invalid_bases"));
 	}
 	for (const nmsi of noMatchingStandards) {
 		const nmsMessage = (
@@ -302,7 +307,7 @@ function displayBatchErrors(
 			+ "specified threshold.  Please check the locus, "
 			+ "orientation, and/or increase number of "
 			+ "mismatches."
-		)
+		);
 		errorsDiv.appendChild(buildTextElement(nmsMessage, "no_matching_standards"));
 	}
 }
@@ -548,20 +553,42 @@ function clearMessages() {
 		var h = document.getElementById(headers[i]);
 		h.className = "hidden";
 	}
-	document.getElementById("download").className = "hidden";
 	var errnode = document.getElementById("form_errors");
 	while (errnode.hasChildNodes()) {
 		errnode.removeChild(errnode.firstChild);
 	}
 }
 
-
 function showDownload(resultsFile) {
-	var request = new XMLHttpRequest();
-	request.open("POST", "stupid.php", false);
-	request.send(null);
-	document.getElementById("download").setAttribute("href", resultsFile);
-	document.getElementById("download").className -= "hidden";
+	const runDataPromise = fetch(`run/${sessionKey}/get_csv`)
+	runDataPromise
+		.then((response) => response.json())
+		.then(
+			(resultJson) => {
+				if (!resultJson["completed"]) {
+					return;
+				}
+
+				// Having reached here, we know the job was complete and we
+				// have CSV data to work with.
+				resultsBlob = new Blob(
+					[resultJson["output_csv"]],
+					{type: "text/csv"}
+				);
+				resultsURL = window.URL.createObjectURL(resultsBlob);
+
+				const downloadLink = document.getElementById("download");
+				downloadLink.setAttribute("href", resultsFile);
+				downloadLink.className -= "hidden";
+			}
+		)
+}
+
+function clearDownload() {
+	window.URL.revokeObjectURL(resultsBlob);
+	const downloadLink = document.getElementById("download");
+	downloadLink.setAttribute("href", "");
+	downloadLink.className = "hidden";
 }
 
 function displayFile (files, textareaid) {
