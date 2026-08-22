@@ -53,6 +53,8 @@ path = "hla_typing/__about__.py"
 include = [
   "hla_typing/*.py",
   "hla_typing/migrations/*.py",
+  "hla_typing/static/hla_typing/*",
+  "hla_typing/templates/hla_typing/*",
 ]
 exclude = [
   "hla_typing_site",
@@ -82,7 +84,7 @@ branch = true
 parallel = true
 source = ["."]
 omit = [
-    
+
 ]
 
 [tool.coverage.report]

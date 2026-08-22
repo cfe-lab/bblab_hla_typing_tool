@@ -66,7 +66,6 @@ class HLAJobInstruction(BaseModel):
 
 class HLAToolConsumer(WebsocketConsumer):
     def connect(self):
-        self.accept()
         self.session: Session = self.scope["session"]
         async_to_sync(self.channel_layer.group_add)(
             self.channel_group_name(self.session),
@@ -78,6 +77,7 @@ class HLAToolConsumer(WebsocketConsumer):
         # and then back:
         self.run: Optional[Run] = None
         self.get_run_and_report_status()
+        self.accept()
 
     def disconnect(self, close_code):
         async_to_sync(self.channel_layer.group_discard)(
@@ -381,9 +381,8 @@ class HLAToolWorkerConsumer(SyncConsumer):
         matching_standards: list[HLAStandardMatch] = (
             self.hla_alg.get_matching_standards(
                 sequence.sequence_for_interpretation,
-                self.hla_alg.hla_standards[
-                    locus
-                ],  # FIXME do we want to tweak the mismatch threshold here?
+                self.hla_alg.hla_standards[locus],
+                mismatch_tolerance,
             )
         )
         # If there are no matching standards, finish the interpretation.
@@ -428,7 +427,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
             else:
                 # Signal back to the controllers that we've got a result:
                 async_to_sync(self.channel_layer.group_send)(
-                    HLAToolConsumer.channel_group_name(self.session),
+                    self.controllers_group_name,
                     {"type": "hla_controllers.progress_reported"},
                 )
 
