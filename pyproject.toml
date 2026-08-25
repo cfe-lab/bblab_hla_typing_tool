@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "uv-dynamic-versioning"]
 build-backend = "hatchling.build"
 
 [project]
@@ -48,16 +48,27 @@ Issues = "https://github.com/cfe-lab/bblab_hla_typing_tool/issues"
 Source = "https://github.com/cfe-lab/bblab_hla_typing_tool"
 
 [tool.hatch.version]
-path = "src/django_bblab_hla_typing_tool/__about__.py"
+source = "uv-dynamic-versioning"
 
 [tool.hatch.build]
 include = [
-  "src/django_bblab_hla_typing_tool/*"
+  "src/django_bblab_hla_typing_tool/migrations/*",
+  "src/django_bblab_hla_typing_tool/static/*",
+  "src/django_bblab_hla_typing_tool/templates/*",
+  "src/django_bblab_hla_typing_tool/__init__.py",
+  "src/django_bblab_hla_typing_tool/admin.py",
+  "src/django_bblab_hla_typing_tool/apps.py",
+  "src/django_bblab_hla_typing_tool/consumers.py",
+  "src/django_bblab_hla_typing_tool/models.py",
+  "src/django_bblab_hla_typing_tool/routing.py",
+  "src/django_bblab_hla_typing_tool/serializers.py",
+  "src/django_bblab_hla_typing_tool/urls.py",
+  "src/django_bblab_hla_typing_tool/utils.py",
+  "src/django_bblab_hla_typing_tool/views.py",
 ]
-directory = "output"
 
 [tool.hatch.build.targets.wheel]
-packages = ["django-bblab-hla-typing-tool"]
+packages = ["src/django_bblab_hla_typing_tool"]
 
 [tool.uv]
 package = true
@@ -101,7 +112,6 @@ select = ["E4", "E7", "E9", "F", "C"]
 # ignore warnings where `== True` occurs, because we're using a lot of pandas
 # https://www.flake8rules.com/rules/E712.html
 ignore = ["E712"]
-
 
 [tool.pydocstyle]
 match = "**/*.py"
