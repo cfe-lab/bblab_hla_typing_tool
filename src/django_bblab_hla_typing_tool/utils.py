@@ -283,7 +283,7 @@ class MatchingAllelePairRow(BaseModel):
     exon3: str
 
     @classmethod
-    def mismatch_rows(
+    def build_rows_from_interpretation(
         cls, interpretation: HLAInterpretation
     ) -> list["MatchingAllelePairRow"]:
         # First, sort by the combined standard:

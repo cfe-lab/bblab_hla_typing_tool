@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "bblab_hla_typing_tool"
+name = "django_bblab_hla_typing_tool"
 description = ''
 readme = "README.md"
 requires-python = ">=3.13"
@@ -28,6 +28,7 @@ dependencies = [
     "channels[daphne]>=4.3.0",
     "django>=5.2.4",
     "djangorestframework>=3.16.1",
+    "hla-algorithm",
 ]
 
 [dependency-groups]
@@ -47,27 +48,22 @@ Issues = "https://github.com/cfe-lab/bblab_hla_typing_tool/issues"
 Source = "https://github.com/cfe-lab/bblab_hla_typing_tool"
 
 [tool.hatch.version]
-path = "hla_typing/__about__.py"
+path = "src/django_bblab_hla_typing_tool/__about__.py"
 
 [tool.hatch.build]
 include = [
-  "hla_typing/*.py",
-  "hla_typing/migrations/*.py",
-  "hla_typing/static/hla_typing/*",
-  "hla_typing/templates/hla_typing/*",
+  "src/django_bblab_hla_typing_tool/*"
 ]
-exclude = [
-  "hla_typing_site",
-  "manage.py",
-]
-skip-excluded-dirs = true
 directory = "output"
 
 [tool.hatch.build.targets.wheel]
-packages = ["hla_typing"]
+packages = ["django-bblab-hla-typing-tool"]
 
 [tool.uv]
 package = true
+
+[tool.uv.sources]
+hla-algorithm = { git = "https://github.com/cfe-lab/hla_algorithm", tag = "v1.1.0" }
 
 [tool.pytest.ini_options]
 pythonpath = "."

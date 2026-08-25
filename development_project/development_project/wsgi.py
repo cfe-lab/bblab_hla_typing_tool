@@ -1,5 +1,5 @@
 """
-WSGI config for hla_typing_site project.
+WSGI config for our development project.
 
 It exposes the WSGI callable as a module-level variable named ``application``.
 
@@ -11,6 +11,6 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'hla_typing_site.settings')
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "development_project.settings")
 
 application = get_wsgi_application()

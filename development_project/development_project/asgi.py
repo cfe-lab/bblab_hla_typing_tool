@@ -1,5 +1,5 @@
 """
-ASGI config for hla_typing_site project.
+ASGI config for our development project.
 
 It exposes the ASGI callable as a module-level variable named ``application``.
 
@@ -15,15 +15,15 @@ from channels.routing import ChannelNameRouter, ProtocolTypeRouter, URLRouter
 from channels.security.websocket import AllowedHostsOriginValidator
 from django.core.asgi import get_asgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "hla_typing_site.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "development_project.settings")
 # As per the tutorial:
 # https://channels.readthedocs.io/en/latest/tutorial/part_2.html
 # we initialize the Django ASGI application early to ensure the AppRegistry
 # is populated before importing code that may import ORM models.
 django_asgi_app = get_asgi_application()
 
-from hla_typing.consumers import HLAToolWorkerConsumer  # noqa: E402
-from hla_typing.routing import websocket_urlpatterns  # noqa: E402
+from django_bblab_hla_typing_tool.consumers import HLAToolWorkerConsumer  # noqa: E402
+from django_bblab_hla_typing_tool.routing import websocket_urlpatterns  # noqa: E402
 
 application = ProtocolTypeRouter(
     {

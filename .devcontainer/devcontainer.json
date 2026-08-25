@@ -28,17 +28,17 @@
 		// 	"--frozen"
 		// ]
 	},
-	"postCreateCommand": {
-		"install ssh client": [
-			"/usr/bin/apt",
-			"install",
-			"--no-install-recommends",
-			"-y",
-			"openssh-client",
-			"libaio-dev",
-			"unzip"
-		]
-	},
+	// "postCreateCommand": {
+	// 	"install ssh client": [
+	// 		"/usr/bin/apt",
+	// 		"install",
+	// 		"--no-install-recommends",
+	// 		"-y",
+	// 		"openssh-client",
+	// 		"libaio-dev",
+	// 		"unzip"
+	// 	]
+	// },
 	"postAttachCommand": {
 		"message": [
 			"/usr/bin/echo",

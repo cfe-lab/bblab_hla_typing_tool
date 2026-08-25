@@ -1,6 +1,5 @@
-from collections.abc import Iterable
-from io import StringIO
 import csv
+from io import StringIO
 
 from django.contrib.sessions.models import Session
 from django.shortcuts import render
@@ -13,7 +12,7 @@ from rest_framework.views import APIView
 
 from .models import HLAAlleleList, Run
 from .serializers import RunSerializer
-from .bblab_lib import HLAInterpretationRow
+from .utils import HLAInterpretationRow
 
 
 # The "session_key" field of request.session should be set in the
@@ -86,9 +85,7 @@ class RunViewSet(
         output_csv.writeheader()
         output_csv.writerows(x.model_dump() for x in csv_rows)
 
-        return Response(
-            {"completed": True, "output_csv": output_content.getvalue()}
-        )
+        return Response({"completed": True, "output_csv": output_content.getvalue()})
 
 
 @require_GET()
@@ -103,5 +100,5 @@ def index(request):
         {
             "session_key": request.session.session_key,
             "allele_lists": hla_allele_lists,
-        }
+        },
     )

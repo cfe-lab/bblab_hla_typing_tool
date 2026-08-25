@@ -2,7 +2,6 @@ from functools import cached_property
 from typing import Optional, cast
 
 from django.contrib.sessions.models import Session
-from django.core.validators import MinValueValidator
 from django.db import models
 from hla_algorithm.hla_algorithm import HLAAlgorithm, HLAInterpretation
 from hla_algorithm.models import (
@@ -169,10 +168,7 @@ class Interpretation(models.Model):
         # Collect all of the MatchingAllelePairs found and collate them.
         combined_standards_and_counts: dict[HLACombinedStandard, int] = (
             HLAAlgorithm.collate_matching_allele_pairs(
-                [
-                    ap.as_matching_allele_pair
-                    for ap in self.matching_allele_pairs.all()
-                ],
+                [ap.as_matching_allele_pair for ap in self.matching_allele_pairs.all()],
                 self.mismatch_tolerance,
             )
         )

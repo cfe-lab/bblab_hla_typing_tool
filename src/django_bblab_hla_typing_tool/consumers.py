@@ -1,11 +1,10 @@
 import json
 from datetime import datetime
 from io import StringIO
-from typing import Generator, Iterable, Literal, Optional, Self, cast
+from typing import Generator, Literal, Optional, Self, cast
 
 import Bio
 from asgiref.sync import async_to_sync
-from Bio.Seq import MutableSeq, Seq
 from channels.consumer import SyncConsumer
 from channels.exceptions import StopConsumer
 from channels.generic.websocket import WebsocketConsumer
@@ -13,17 +12,15 @@ from django.contrib.sessions.models import Session
 from django.db import transaction
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
 from hla_algorithm.models import (
-    HLAInterpretation,
     HLASequence,
-    HLAStandard,
     HLAStandardMatch,
     MatchingAllelePair,
 )
-from hla_algorithm.utils import EXON_NAME, HLA_LOCUS, bin2nuc, nuc2bin
+from hla_algorithm.utils import HLA_LOCUS, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
-from .bblab_lib import HLAInterpretationRow, PairExonsResult, pair_exons
-from .models import DbMatchingAllelePair, HLAAlleleList, Interpretation, Run
+from .models import HLAAlleleList, Interpretation, Run
+from .utils import HLAInterpretationRow, PairExonsResult, pair_exons
 
 # A message that we want to send through the websocket from the frontend can be:
 # - start a batch job
