@@ -51,13 +51,12 @@ class RunViewSet(
         "samples_with_invalid_bases",
     )
     permission_classes = [SessionPermission]
-    lookup_field = "session"
 
     def perform_create(self, serializer):
         serializer.save(session=Session.get(self.request.session["session_key"]))
 
     @action(methods=["get"], detail=True)
-    def get_csv(self, request, session=None):
+    def get_csv(self, request, pk=None):
         run: Run = self.get_object()
         if not run.is_complete():
             return Response({"completed": False, "output_csv": None})
@@ -88,7 +87,7 @@ class RunViewSet(
         return Response({"completed": True, "output_csv": output_content.getvalue()})
 
 
-@require_GET()
+@require_GET
 def index(request):
     hla_allele_lists = HLAAlleleList.objects.all()
     if not request.session.session_key:

@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from dataclasses import dataclass
 from operator import attrgetter, itemgetter
 from typing import TypedDict
 
@@ -33,10 +34,24 @@ EXON_AND_OTHER_EXON: list[tuple[EXON_NAME, EXON_NAME]] = [
 ]
 
 
+class UnmatchedSequences(TypedDict):
+    exon2: dict[str, Seq | MutableSeq | None]
+    exon3: dict[str, Seq | MutableSeq | None]
+
+
+@dataclass
+class PairExonsHelperResult:
+    identifier: str
+    is_exon: bool = False
+    matched: bool = False
+    exon2: str = ""
+    exon3: str = ""
+
+
 def pair_exons_helper(
     sequence_record: SeqRecord,
-    unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]],
-) -> tuple[str, bool, bool, str, str]:
+    unmatched: UnmatchedSequences,
+) -> PairExonsHelperResult:
     """
     Helper that attempts to match the given sequence with a "partner" exon.
 
@@ -45,13 +60,8 @@ def pair_exons_helper(
     examining its `id` string; then it either finds a partner for it
     from `unmatched`, or adds it to `unmatched`.
 
-    Returns None if it cannot find a match; otherwise, it returns a tuple
-    containing:
-    - identifier
-    - is exon?  (True/False)
-    - did we find a match?  (True/False)
-    - exon2 sequence
-    - exon3 sequence
+    Returns a PairExonsHelperResult which either contains details of the found
+    match, or indicates that no match was found.
     """
     # The `id`` field is expected to hold the sample name.
     samp: str = sequence_record.id or ""
@@ -84,26 +94,22 @@ def pair_exons_helper(
             if not matched:
                 unmatched[exon][samp] = sequence_record.seq
 
-    return (
-        identifier,
-        is_exon,
-        matched,
-        exon2,
-        exon3,
+    return PairExonsHelperResult(
+        identifier=identifier,
+        is_exon=is_exon,
+        matched=matched,
+        exon2=exon2,
+        exon3=exon3,
     )
 
 
-class UnmatchedSequences(TypedDict):
-    exon2: dict[str, Seq | MutableSeq | None]
-    exon3: dict[str, Seq | MutableSeq | None]
-
-
-class PairExonsResult(BaseModel):
+@dataclass
+class PairExonsResult:
     matched_sequences: list[HLASequence]
     unmatched_exon2: dict[str, Seq | MutableSeq | None]
     unmatched_exon3: dict[str, Seq | MutableSeq | None]
-    bad_length: list[str]
-    invalid_bases: list[tuple[str, int]]
+    bad_length: list[tuple[str, int]]
+    invalid_bases: list[str]
 
 
 def pair_exons(
@@ -125,8 +131,8 @@ def pair_exons(
         "exon2": {},
         "exon3": {},
     }
-    bad_length: list[str] = []
-    invalid_bases: list[tuple[str, int]] = []
+    bad_length: list[tuple[str, int]] = []
+    invalid_bases: list[str] = []
 
     for sr in sequence_records:
         # Skip over any sequences that aren't the right length or contain
@@ -143,16 +149,12 @@ def pair_exons(
             invalid_bases.append(sr.id)
             continue
 
-        is_exon: bool = False
-        matched: bool = False
-        exon2: str = ""
-        exon3: str = ""
-        identifier: str = ""
-
-        identifier, is_exon, matched, exon2, exon3 = pair_exons_helper(
-            sr,
-            unmatched,
-        )
+        helper_result: PairExonsHelperResult = pair_exons_helper(sr, unmatched)
+        is_exon: bool = helper_result.is_exon
+        matched: bool = helper_result.matched
+        exon2: str = helper_result.exon2
+        exon3: str = helper_result.exon3
+        identifier: str = helper_result.identifier
 
         # If it was an exon2 or 3 but didn't have a pair, keep going.
         if is_exon and not matched:
@@ -225,12 +227,12 @@ class HLAInterpretationRow(BaseModel):
             for mismatch in interpretation.matches[best_match].mismatches:
                 if mismatch.index not in combined_mismatches:
                     combined_mismatches[mismatch.index] = {
-                        "observed_base": mismatch.observed_base,
-                        "expected_bases": {mismatch.expected_base},
+                        "observed_base": mismatch.sequence_base,
+                        "expected_bases": {mismatch.standard_base},
                     }
                 else:
                     if (
-                        mismatch.observed_base
+                        mismatch.sequence_base
                         != combined_mismatches[mismatch.index]["observed_base"]
                     ):
                         error_msg: str = (
@@ -240,7 +242,7 @@ class HLAInterpretationRow(BaseModel):
                         )
                         raise ValueError(error_msg)
                     combined_mismatches[mismatch.index]["expected_bases"].add(
-                        mismatch.expected_base
+                        mismatch.standard_base
                     )
 
         best_match_mismatches: list[str] = []

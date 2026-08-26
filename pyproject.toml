@@ -36,6 +36,7 @@ dev = [
   "pre-commit>=4.1.0",
   "pytest>=8.3.5",
   "pytest-cov>=6.0.0",
+  "pytest-django[django]>=4.14.0",
   "pytest-html>=4.1.1",
   "pytest-mock>=3.14.0",
   "pytest-xdist>=3.6.1",
@@ -77,14 +78,16 @@ package = true
 hla-algorithm = { git = "https://github.com/cfe-lab/hla_algorithm", tag = "v1.1.0" }
 
 [tool.pytest.ini_options]
-pythonpath = "."
+pythonpath = [".", "src", "development_project"]
 minversion = "6.0"
-addopts = "-ra -n 4 --cov --cov-report term --cov-report xml --strict-markers -m 'not slow'"
-testpaths = ["tests"]
-markers = [
-  "integration: Run integration tests",
-  "slow: Run integration tests that take a really long time",
-]
+# addopts = "-ra -n 4 --cov --cov-report term --cov-report xml --strict-markers -m 'not slow'"
+# markers = [
+#   "integration: Run integration tests",
+#   "slow: Run integration tests that take a really long time",
+# ]
+DJANGO_SETTINGS_MODULE = "development_project.settings"
+python_files = ["tests.py", "*_test.py", "tests_*.py"]
+testpaths = ["src/django_bblab_hla_typing_tool"]
 
 [tool.coverage.run]
 branch = true

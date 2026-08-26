@@ -15,6 +15,11 @@ from hla_algorithm.models import (
 from hla_algorithm.utils import HLA_LOCUS, nuc2bin
 
 
+class HLAAlleleList(models.Model):
+    name = models.CharField(max_length=500, default="")
+    standards_yaml = models.FileField()
+
+
 class Run(models.Model):
     """
     A discrete HLA interpretation run created by a user of the tool.
@@ -40,27 +45,31 @@ class Run(models.Model):
         C: "C",
     }
 
-    session = models.ForeignKey(Session, on_delete=models.CASCADE, unique=True)
+    session = models.OneToOneField(
+        Session,
+        on_delete=models.CASCADE,
+        primary_key=True,
+    )
     creation_time = models.DateTimeField(auto_now_add=True)
     worker_channel_name = models.CharField(max_length=500, default="")
     mode = models.CharField(max_length=20, choices=JOB_TYPES, default=SINGLE_SEQUENCE)
     locus = models.CharField(max_length=1, choices=LOCI)
-    hla_allele_list = models.ForeignKey(HLAAlleleList)
+    hla_allele_list = models.ForeignKey(HLAAlleleList, on_delete=models.CASCADE)
     cancelled = models.BooleanField(null=False, default=False)
 
-    def _first_with_status(self, status: str) -> Optional[Interpretation]:
+    def _first_with_status(self, status: str) -> Optional["Interpretation"]:
         """
         A helper that retrieves the first Interpretation with the given status.
         """
         return self.interpretations.filter(status=status).first()
 
-    def currently_running(self) -> Optional[Interpretation]:
+    def currently_running(self) -> Optional["Interpretation"]:
         """
         Get the currently-running Interpretation if there is one.
         """
         return self._first_with_status(Interpretation.RUNNING)
 
-    def next_in_queue(self) -> Optional[Interpretation]:
+    def next_in_queue(self) -> Optional["Interpretation"]:
         """
         Get the next Interpretation to process if there is one.
         """
@@ -83,7 +92,11 @@ class UnmatchedExon2(models.Model):
     Represents an unmatched uploaded exon2 sequence.
     """
 
-    run = models.ForeignKey(Run, related_name="unmatched_exon2s")
+    run = models.ForeignKey(
+        Run,
+        on_delete=models.CASCADE,
+        related_name="unmatched_exon2s",
+    )
     name = models.CharField(max_length=100)
 
 
@@ -92,7 +105,11 @@ class UnmatchedExon3(models.Model):
     Represents an unmatched uploaded exon3 sequence.
     """
 
-    run = models.ForeignKey(Run, related_name="unmatched_exon3s")
+    run = models.ForeignKey(
+        Run,
+        on_delete=models.CASCADE,
+        related_name="unmatched_exon3s",
+    )
     name = models.CharField(max_length=100)
 
 
@@ -101,7 +118,11 @@ class BadLengthSample(models.Model):
     Represents a sample whose sequence is of an incorrect length.
     """
 
-    run = models.ForeignKey(Run, related_name="bad_length_samples")
+    run = models.ForeignKey(
+        Run,
+        on_delete=models.CASCADE,
+        related_name="bad_length_samples",
+    )
     name = models.CharField(max_length=100)
     sequence_length = models.PositiveIntegerField()
 
@@ -111,7 +132,11 @@ class SampleWithInvalidBases(models.Model):
     Represents a sample whose sequence contains invalid bases.
     """
 
-    run = models.ForeignKey(Run, related_name="samples_with_invalid_bases")
+    run = models.ForeignKey(
+        Run,
+        on_delete=models.CASCADE,
+        related_name="samples_with_invalid_bases",
+    )
     name = models.CharField(max_length=100)
 
 
@@ -142,7 +167,7 @@ class Interpretation(models.Model):
 
     index = models.PositiveIntegerField()
     name = models.CharField(max_length=100)
-    status = models.CharField(max_length=20, choices=STATUSES, default=PENDING)
+    status = models.CharField(max_length=50, choices=STATUSES, default=PENDING)
 
     exon2 = models.CharField(max_length=500)
     intron = models.CharField(max_length=1000)
@@ -230,8 +255,3 @@ class DbMatchingAllelePair(models.Model):
             allele_1=self.allele_1,
             allele_2=self.allele_2,
         )
-
-
-class HLAAlleleList(models.Model):
-    name = models.CharField(max_length=500, default="")
-    standards_yaml = models.FileField()
