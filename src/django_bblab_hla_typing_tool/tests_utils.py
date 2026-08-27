@@ -87,51 +87,6 @@ def dummy_hla_sequence(locus: HLA_LOCUS) -> HLASequence:
     )
 
 
-def dummy_matches(locus: HLA_LOCUS) -> dict[HLACombinedStandard, HLAMatchDetails]:
-    return {
-        HLACombinedStandard(
-            standard_bin=(1, 4, 9, 4),
-            possible_allele_pairs=((f"{locus}*01:01:01", f"{locus}*02:02:02"),),
-        ): HLAMatchDetails(
-            mismatches=[
-                HLAMismatch(index=55, sequence_base="A", standard_base="G"),
-                HLAMismatch(index=62, sequence_base="A", standard_base="R"),
-            ]
-        ),
-        HLACombinedStandard(
-            standard_bin=(1, 4, 9, 2),
-            possible_allele_pairs=((f"{locus}*10:01:15", f"{locus}*20:02:03"),),
-        ): HLAMatchDetails(
-            mismatches=[
-                HLAMismatch(index=45, sequence_base="T", standard_base="C"),
-                HLAMismatch(index=48, sequence_base="R", standard_base="C"),
-            ]
-        ),
-        HLACombinedStandard(
-            standard_bin=(2, 4, 9, 2),
-            possible_allele_pairs=((f"{locus}*10:01:10", f"{locus}*20:22:20"),),
-        ): HLAMatchDetails(
-            mismatches=[
-                HLAMismatch(index=45, sequence_base="T", standard_base="C"),
-                HLAMismatch(index=57, sequence_base="R", standard_base="Y"),
-                HLAMismatch(index=122, sequence_base="R", standard_base="G"),
-            ]
-        ),
-        HLACombinedStandard(
-            standard_bin=(2, 4, 10, 2),
-            possible_allele_pairs=(
-                (f"{locus}*10:01:10", f"{locus}*20:01"),
-                (f"{locus}*10:01:10", f"{locus}*111:22:22"),
-            ),
-        ): HLAMatchDetails(
-            mismatches=[
-                HLAMismatch(index=100, sequence_base="A", standard_base="T"),
-                HLAMismatch(index=150, sequence_base="T", standard_base="G"),
-            ]
-        ),
-    }
-
-
 DUMMY_FREQUENCIES: Final[dict[HLAProteinPair, int]] = {
     HLAProteinPair(
         first_field_1="01",
@@ -495,377 +450,479 @@ def test_pair_exons_helper(
 
 
 @pytest.mark.parametrize(
-    (
-        "raw_sequence_records, locus, expected_paired, "
-        "expected_unmatched_exon2, expected_unmatched_exon3"
-    ),
+    "sequence_records, locus, expected_result",
     [
         pytest.param(
             [
-                (
-                    "E1",
-                    HLA_STANDARDS["C"].exon2
-                    + "A" * 100
-                    + "Z"
-                    + "A" * 140
-                    + HLA_STANDARDS["C"].exon3,
-                )
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["C"].exon2
+                        + "A" * 100
+                        + "Z"
+                        + "A" * 140
+                        + HLA_STANDARDS["C"].exon3,
+                    ),
+                    id="E1",
+                ),
             ],
             "C",
-            [],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=["E1"],
+            ),
             id="base_check_fails",
         ),
         pytest.param(
             [
-                (
-                    "E1",
-                    HLA_STANDARDS["A"].exon2 + "A" * 241 + HLA_STANDARDS["A"].exon3,
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["A"].exon2 + "A" * 241 + HLA_STANDARDS["A"].exon3
+                    ),
+                    id="E1",
                 )
             ],
             "A",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["A"].exon2),
-                    intron=nuc2bin("A" * 241),
-                    three=nuc2bin(HLA_STANDARDS["A"].exon3),
-                    name="E1",
-                    locus="A",
-                    num_sequences_used=1,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["A"].exon2),
+                        intron=nuc2bin("A" * 241),
+                        three=nuc2bin(HLA_STANDARDS["A"].exon3),
+                        name="E1",
+                        locus="A",
+                        num_sequences_used=1,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="single_full_sequence",
         ),
         pytest.param(
             [
-                (
-                    "E1",
-                    HLA_STANDARDS["A"].exon2
-                    + "A" * 1000
-                    + HLA_STANDARDS["A"].exon3,  # too long
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["A"].exon2 + "A" * 1000 + HLA_STANDARDS["A"].exon3
+                    ),  # too long
+                    id="E1",
                 )
             ],
             "A",
-            [],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[("E1", 270 + 1000 + 276)],
+                invalid_bases=[],
+            ),
             id="locus_a_length_check_fails",
         ),
         pytest.param(
             [
-                (
-                    "E1",
-                    HLA_STANDARDS["B"].exon2 + "A" * 241 + HLA_STANDARDS["B"].exon3,
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["B"].exon2 + "A" * 241 + HLA_STANDARDS["B"].exon3,
+                    ),
+                    id="E1",
                 )
             ],
             "B",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2),
-                    intron=nuc2bin("A" * 241),
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E1",
-                    locus="B",
-                    num_sequences_used=1,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2),
+                        intron=nuc2bin("A" * 241),
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E1",
+                        locus="B",
+                        num_sequences_used=1,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="locus_b_single_full_sequence_min_length",
         ),
         pytest.param(
             [
-                (
-                    "E1",
-                    HLA_STANDARDS["B"].exon2 + "A" * 250 + HLA_STANDARDS["B"].exon3,
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["B"].exon2 + "A" * 250 + HLA_STANDARDS["B"].exon3
+                    ),
+                    id="E1",
                 )
             ],
             "B",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2),
-                    intron=nuc2bin("A" * 250),
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E1",
-                    locus="B",
-                    num_sequences_used=1,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2),
+                        intron=nuc2bin("A" * 250),
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E1",
+                        locus="B",
+                        num_sequences_used=1,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="locus_b_single_full_sequence_max_length",
         ),
         pytest.param(
             [
-                (
-                    "E1",
-                    HLA_STANDARDS["B"].exon2 + "A" * 245 + HLA_STANDARDS["B"].exon3,
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["B"].exon2 + "A" * 245 + HLA_STANDARDS["B"].exon3
+                    ),
+                    id="E1",
                 )
             ],
             "B",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2),
-                    intron=nuc2bin("A" * 245),
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E1",
-                    locus="B",
-                    num_sequences_used=1,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2),
+                        intron=nuc2bin("A" * 245),
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E1",
+                        locus="B",
+                        num_sequences_used=1,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="locus_b_single_full_sequence_middle_of_length_range",
         ),
         pytest.param(
-            [("E1_exon2", HLA_STANDARDS["B"].exon2)],
+            [SeqRecord(Seq(HLA_STANDARDS["B"].exon2), id="E1_exon2")],
             "B",
-            [],
-            {"E1_exon2": Seq(HLA_STANDARDS["B"].exon2)},
-            {},
+            PairExonsResult(
+                matched_sequences=[],
+                unmatched_exon2={"E1_exon2": Seq(HLA_STANDARDS["B"].exon2)},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="locus_b_single_exon2_sequence",
         ),
         pytest.param(
-            [("E1_exon3", HLA_STANDARDS["B"].exon3)],
+            [SeqRecord(Seq(HLA_STANDARDS["B"].exon3), id="E1_exon3")],
             "B",
-            [],
-            {},
-            {"E1_exon3": Seq(HLA_STANDARDS["B"].exon3)},
+            PairExonsResult(
+                matched_sequences=[],
+                unmatched_exon2={},
+                unmatched_exon3={"E1_exon3": Seq(HLA_STANDARDS["B"].exon3)},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="locus_b_single_exon3_sequence",
         ),
         pytest.param(
             [
-                ("E1_exon2", HLA_STANDARDS["B"].exon2),
-                ("E1_exon3", HLA_STANDARDS["B"].exon3),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon2), id="E1_exon2"),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon3), id="E1_exon3"),
             ],
             "B",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2),
-                    intron=(),
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E1",
-                    locus="B",
-                    num_sequences_used=2,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2),
+                        intron=(),
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E1",
+                        locus="B",
+                        num_sequences_used=2,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="locus_b_one_properly_paired_sequence_exon2_first",
         ),
         pytest.param(
             [
-                ("E1_exon3", HLA_STANDARDS["B"].exon3),
-                ("E1_exon2", HLA_STANDARDS["B"].exon2),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon3), id="E1_exon3"),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon2), id="E1_exon2"),
             ],
             "B",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2),
-                    intron=(),
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E1",
-                    locus="B",
-                    num_sequences_used=2,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2),
+                        intron=(),
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E1",
+                        locus="B",
+                        num_sequences_used=2,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="locus_b_one_properly_paired_sequence_exon3_first",
         ),
         pytest.param(
             [
-                (
-                    "E1_exon2",
-                    HLA_STANDARDS["B"].exon2[0:100],  # too short
+                SeqRecord(
+                    Seq(HLA_STANDARDS["B"].exon2[0:100]),  # too short
+                    id="E1_exon2",
                 )
             ],
             "B",
-            [],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[("E1_exon2", 100)],
+                invalid_bases=[],
+            ),
             id="locus_b_exon2_failed_length_check",
         ),
         pytest.param(
             [
-                ("E1_exon2_short", HLA_STANDARDS["C"].exon2[0:250]),
-                ("E1_exon3", HLA_STANDARDS["C"].exon3),
+                SeqRecord(Seq(HLA_STANDARDS["C"].exon2[0:250]), id="E1_exon2_short"),
+                SeqRecord(Seq(HLA_STANDARDS["C"].exon3), id="E1_exon3"),
             ],
             "C",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["C"].exon2[0:250] + "N" * 20),
-                    intron=(),
-                    three=nuc2bin(HLA_STANDARDS["C"].exon3),
-                    name="E1",
-                    locus="C",
-                    num_sequences_used=2,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["C"].exon2[0:250] + "N" * 20),
+                        intron=(),
+                        three=nuc2bin(HLA_STANDARDS["C"].exon3),
+                        name="E1",
+                        locus="C",
+                        num_sequences_used=2,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="exon2_properly_padded",
         ),
         pytest.param(
             [
-                ("E1_exon2", HLA_STANDARDS["C"].exon2),
-                ("E1_exon3_short", HLA_STANDARDS["C"].exon3[0:270]),
+                SeqRecord(Seq(HLA_STANDARDS["C"].exon2), id="E1_exon2"),
+                SeqRecord(Seq(HLA_STANDARDS["C"].exon3[0:270]), id="E1_exon3_short"),
             ],
             "C",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["C"].exon2),
-                    intron=(),
-                    three=nuc2bin(HLA_STANDARDS["C"].exon3[0:270] + "N" * 6),
-                    name="E1",
-                    locus="C",
-                    num_sequences_used=2,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["C"].exon2),
+                        intron=(),
+                        three=nuc2bin(HLA_STANDARDS["C"].exon3[0:270] + "N" * 6),
+                        name="E1",
+                        locus="C",
+                        num_sequences_used=2,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="exon3_properly_padded",
         ),
         pytest.param(
             [
-                ("E1_exon2_short", HLA_STANDARDS["C"].exon2[0:250]),
-                ("E1_exon3_short", HLA_STANDARDS["C"].exon3[0:270]),
+                SeqRecord(Seq(HLA_STANDARDS["C"].exon2[0:250]), id="E1_exon2_short"),
+                SeqRecord(Seq(HLA_STANDARDS["C"].exon3[0:270]), id="E1_exon3_short"),
             ],
             "C",
-            [
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["C"].exon2[0:250] + "N" * 20),
-                    intron=(),
-                    three=nuc2bin(HLA_STANDARDS["C"].exon3[0:270] + "N" * 6),
-                    name="E1",
-                    locus="C",
-                    num_sequences_used=2,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["C"].exon2[0:250] + "N" * 20),
+                        intron=(),
+                        three=nuc2bin(HLA_STANDARDS["C"].exon3[0:270] + "N" * 6),
+                        name="E1",
+                        locus="C",
+                        num_sequences_used=2,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="both_exons_properly_padded",
         ),
         pytest.param(
             [
-                ("E1_exon2_short", HLA_STANDARDS["B"].exon2[0:250]),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon2[0:250]), id="E1_exon2_short"),
             ],
             "B",
-            [],
-            {"E1_exon2_short": Seq(HLA_STANDARDS["B"].exon2[0:250])},
-            {},
+            PairExonsResult(
+                matched_sequences=[],
+                unmatched_exon2={
+                    "E1_exon2_short": Seq(HLA_STANDARDS["B"].exon2[0:250])
+                },
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="unmatched_exon2_not_padded",
         ),
         pytest.param(
             [
-                ("E1_exon3_short", HLA_STANDARDS["B"].exon3[0:250]),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon3[0:250]), id="E1_exon3_short"),
             ],
             "B",
-            [],
-            {},
-            {"E1_exon3_short": Seq(HLA_STANDARDS["B"].exon3[0:250])},
+            PairExonsResult(
+                matched_sequences=[],
+                unmatched_exon2={},
+                unmatched_exon3={
+                    "E1_exon3_short": Seq(HLA_STANDARDS["B"].exon3[0:250])
+                },
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="unmatched_exon3_not_padded",
         ),
         pytest.param(
             [
-                (
-                    "E1_full_short",
-                    HLA_STANDARDS["B"].exon2[15:]
-                    + "A" * 241
-                    + HLA_STANDARDS["B"].exon3[0:265],
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["B"].exon2[15:]
+                        + "A" * 241
+                        + HLA_STANDARDS["B"].exon3[0:265],
+                    ),
+                    id="E1_full_short",
                 ),
             ],
             "B",
-            [
-                HLASequence(
-                    two=nuc2bin("N" * 15 + HLA_STANDARDS["B"].exon2[15:]),
-                    intron=(1,) * 241,
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3[0:265] + "N" * 11),
-                    name="E1_full_short",
-                    locus="B",
-                    num_sequences_used=1,
-                ),
-            ],
-            {},
-            {},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin("N" * 15 + HLA_STANDARDS["B"].exon2[15:]),
+                        intron=(1,) * 241,
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3[0:265] + "N" * 11),
+                        name="E1_full_short",
+                        locus="B",
+                        num_sequences_used=1,
+                    ),
+                ],
+                unmatched_exon2={},
+                unmatched_exon3={},
+                bad_length=[],
+                invalid_bases=[],
+            ),
             id="short_full_sequence_properly_padded",
         ),
         pytest.param(
             [
-                (
-                    "E1_full_short",
-                    HLA_STANDARDS["B"].exon2[15:]
-                    + "A" * 241
-                    + HLA_STANDARDS["B"].exon3[0:265],
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["B"].exon2[15:]
+                        + "A" * 241
+                        + HLA_STANDARDS["B"].exon3[0:265]
+                    ),
+                    id="E1_full_short",
                 ),
-                ("E2_exon2_short", HLA_STANDARDS["B"].exon2[0:250]),
-                (
-                    "E3_full",
-                    HLA_STANDARDS["B"].exon2[15:]
-                    + "A" * 241
-                    + HLA_STANDARDS["B"].exon3,  # wrong length
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon2[0:250]), id="E2_exon2_short"),
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["B"].exon2[15:]
+                        + "A" * 241
+                        + HLA_STANDARDS["B"].exon3  # wrong length
+                    ),
+                    id="E3_full",
                 ),
-                ("E2_exon3", HLA_STANDARDS["B"].exon3),
-                (
-                    "E4_full",
-                    HLA_STANDARDS["B"].exon2 + "A" * 241 + HLA_STANDARDS["B"].exon3,
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon3), id="E2_exon3"),
+                SeqRecord(
+                    Seq(
+                        HLA_STANDARDS["B"].exon2 + "A" * 241 + HLA_STANDARDS["B"].exon3
+                    ),
+                    id="E4_full",
                 ),
-                ("E5_exon3", HLA_STANDARDS["B"].exon3[0:200]),  # wrong length
-                ("E6_exon2", HLA_STANDARDS["B"].exon2),
-                ("E5_exon2", HLA_STANDARDS["B"].exon2),  # will go unmatched
-                ("E6_exon3", HLA_STANDARDS["B"].exon3),
-                ("E7_exon3_short", "A" * 270),
+                SeqRecord(
+                    Seq(HLA_STANDARDS["B"].exon3[0:200]),  # wrong length
+                    id="E5_exon3",
+                ),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon2), id="E6_exon2"),
+                SeqRecord(
+                    Seq(HLA_STANDARDS["B"].exon2),
+                    id="E5_exon2",  # will go unmatched
+                ),
+                SeqRecord(Seq(HLA_STANDARDS["B"].exon3), id="E6_exon3"),
+                SeqRecord(Seq("A" * 270), id="E7_exon3_short"),
+                SeqRecord(
+                    Seq("A" * 100 + "Z" + "A" * 169),  # bad base
+                    id="E8_exon2",
+                ),
             ],
             "B",
-            [
-                HLASequence(
-                    two=nuc2bin("N" * 15 + HLA_STANDARDS["B"].exon2[15:]),
-                    intron=(1,) * 241,
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3[0:265] + "N" * 11),
-                    name="E1_full_short",
-                    locus="B",
-                    num_sequences_used=1,
-                ),
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2[0:250] + "N" * 20),
-                    intron=(),
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E2",
-                    locus="B",
-                    num_sequences_used=2,
-                ),
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2),
-                    intron=(1,) * 241,
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E4_full",
-                    locus="B",
-                    num_sequences_used=1,
-                ),
-                HLASequence(
-                    two=nuc2bin(HLA_STANDARDS["B"].exon2),
-                    intron=(),
-                    three=nuc2bin(HLA_STANDARDS["B"].exon3),
-                    name="E6",
-                    locus="B",
-                    num_sequences_used=2,
-                ),
-            ],
-            {"E5_exon2": Seq(HLA_STANDARDS["B"].exon2)},
-            {"E7_exon3_short": Seq("A" * 270)},
+            PairExonsResult(
+                matched_sequences=[
+                    HLASequence(
+                        two=nuc2bin("N" * 15 + HLA_STANDARDS["B"].exon2[15:]),
+                        intron=(1,) * 241,
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3[0:265] + "N" * 11),
+                        name="E1_full_short",
+                        locus="B",
+                        num_sequences_used=1,
+                    ),
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2[0:250] + "N" * 20),
+                        intron=(),
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E2",
+                        locus="B",
+                        num_sequences_used=2,
+                    ),
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2),
+                        intron=(1,) * 241,
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E4_full",
+                        locus="B",
+                        num_sequences_used=1,
+                    ),
+                    HLASequence(
+                        two=nuc2bin(HLA_STANDARDS["B"].exon2),
+                        intron=(),
+                        three=nuc2bin(HLA_STANDARDS["B"].exon3),
+                        name="E6",
+                        locus="B",
+                        num_sequences_used=2,
+                    ),
+                ],
+                unmatched_exon2={"E5_exon2": Seq(HLA_STANDARDS["B"].exon2)},
+                unmatched_exon3={"E7_exon3_short": Seq("A" * 270)},
+                bad_length=[("E3_full", 255 + 241 + 276), ("E5_exon3", 200)],
+                invalid_bases=["E8_exon2"],
+            ),
             id="typical_case",
         ),
     ],
 )
 def test_pair_exons(
-    raw_sequence_records: list[tuple[str, str]],
+    sequence_records: list[SeqRecord],
     locus: HLA_LOCUS,
-    expected_paired: list[HLASequence],
-    expected_unmatched_exon2: dict[str, Seq],
-    expected_unmatched_exon3: dict[str, Seq],
+    expected_result: PairExonsResult,
+    # expected_paired: list[HLASequence],
+    # expected_unmatched_exon2: dict[str, Seq],
+    # expected_unmatched_exon3: dict[str, Seq],
 ):
     current_standard: HLARawStandard = HLA_STANDARDS[locus]
     fake_standard: HLAStandard = HLAStandard(
@@ -873,15 +930,8 @@ def test_pair_exons(
         two=nuc2bin(current_standard.exon2),
         three=nuc2bin(current_standard.exon3),
     )
-
-    srs: list[SeqRecord] = [
-        SeqRecord(id=id, seq=Seq(sequence)) for id, sequence in raw_sequence_records
-    ]
-    results: PairExonsResult = pair_exons(srs, locus, fake_standard)
-    assert results.matched_sequences == expected_paired
-    assert results.unmatched_exon2 == expected_unmatched_exon2
-    assert results.unmatched_exon3 == expected_unmatched_exon3
-    # FIXME add some test cases for bad length sequences and sequences with invalid bases
+    result: PairExonsResult = pair_exons(sequence_records, locus, fake_standard)
+    assert expected_result == result
 
 
 @pytest.mark.parametrize(
@@ -889,7 +939,45 @@ def test_pair_exons(
     [
         pytest.param(
             dummy_hla_sequence("B"),
-            dummy_matches("B"),
+            {
+                HLACombinedStandard(
+                    standard_bin=(1, 4, 9, 4),
+                    possible_allele_pairs=(("B*01:01:01", "B*02:02:02"),),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=100, sequence_base="A", standard_base="T"),
+                    ]
+                ),
+                HLACombinedStandard(
+                    standard_bin=(1, 4, 9, 2),
+                    possible_allele_pairs=(("B*10:01:15", "B*20:02:03"),),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=150, sequence_base="R", standard_base="C"),
+                    ]
+                ),
+                HLACombinedStandard(
+                    standard_bin=(2, 4, 9, 2),
+                    possible_allele_pairs=(("B*10:01:10", "B*20:22:20"),),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=45, sequence_base="T", standard_base="C"),
+                        HLAMismatch(index=57, sequence_base="R", standard_base="Y"),
+                        HLAMismatch(index=122, sequence_base="R", standard_base="G"),
+                    ]
+                ),
+                HLACombinedStandard(
+                    standard_bin=(2, 4, 10, 2),
+                    possible_allele_pairs=(
+                        ("B*10:01:10", "B*20:01"),
+                        ("B*10:01:10", "B*111:22:22"),
+                    ),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=175, sequence_base="Y", standard_base="C"),
+                    ]
+                ),
+            },
             DUMMY_FREQUENCIES,
             HLAInterpretationRow(
                 enum="dummy_seq",
@@ -901,7 +989,7 @@ def test_pair_exons(
                 ambiguous=1,
                 homozygous=0,
                 mismatch_count=1,
-                mismatches="100:A->T;150:T->G",
+                mismatches="100:A->T;150:R->C;175:Y->C",
                 exon2="CCAC",
                 intron="",
                 exon3="AGGCT",
@@ -915,19 +1003,30 @@ def test_pair_exons(
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("A*01:01:01", "A*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
-                        HLAMismatch(index=150, sequence_base="T", standard_base="G")
+                        HLAMismatch(index=50, sequence_base="A", standard_base="R"),
+                        HLAMismatch(index=150, sequence_base="T", standard_base="G"),
                     ],
                 ),
                 HLACombinedStandard(
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:15", "A*20:02:03"),),
-                ): HLAMatchDetails(mismatch_count=1, mismatches=[]),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=75, sequence_base="R", standard_base="G"),
+                        HLAMismatch(index=150, sequence_base="T", standard_base="G"),
+                    ],
+                ),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:10", "A*20:22:20"),),
-                ): HLAMatchDetails(mismatch_count=3, mismatches=[]),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=45, sequence_base="T", standard_base="C"),
+                        HLAMismatch(index=57, sequence_base="R", standard_base="Y"),
+                        HLAMismatch(index=122, sequence_base="R", standard_base="G"),
+                    ]
+                ),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 10, 2),
                     possible_allele_pairs=(
@@ -935,7 +1034,6 @@ def test_pair_exons(
                         ("A*10:01:10", "A*22:22:22"),
                     ),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="T"),
                         HLAMismatch(index=150, sequence_base="T", standard_base="G"),
@@ -952,8 +1050,8 @@ def test_pair_exons(
                 ),
                 ambiguous=1,
                 homozygous=0,
-                mismatch_count=1,
-                mismatches="100:A->T;150:T->G",
+                mismatch_count=2,
+                mismatches="50:A->R;75:R->G;100:A->T;150:T->G",
                 exon2="CCAC",
                 intron="",
                 exon3="AGGCT",
@@ -967,7 +1065,6 @@ def test_pair_exons(
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("C*01:01:01", "C*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=150, sequence_base="T", standard_base="R"),
                     ],
@@ -975,11 +1072,21 @@ def test_pair_exons(
                 HLACombinedStandard(
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("C*10:01:15", "C*20:02:03"),),
-                ): HLAMatchDetails(mismatch_count=1, mismatches=[]),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=100, sequence_base="A", standard_base="T"),
+                        HLAMismatch(index=150, sequence_base="T", standard_base="Y"),
+                    ],
+                ),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("C*10:01:10", "C*20:22:20"),),
-                ): HLAMatchDetails(mismatch_count=3, mismatches=[]),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=100, sequence_base="A", standard_base="T"),
+                        HLAMismatch(index=200, sequence_base="R", standard_base="Y"),
+                    ],
+                ),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 10, 2),
                     possible_allele_pairs=(
@@ -987,9 +1094,7 @@ def test_pair_exons(
                         ("C*10:01:10", "C*22:22:22"),
                     ),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
-                        HLAMismatch(index=100, sequence_base="A", standard_base="T"),
                         HLAMismatch(index=150, sequence_base="T", standard_base="G"),
                     ],
                 ),
@@ -997,15 +1102,15 @@ def test_pair_exons(
             DUMMY_FREQUENCIES,
             HLAInterpretationRow(
                 enum="dummy_seq",
-                alleles_clean="C*10:01 - C*20",
+                alleles_clean="C*01:01:01 - C*02:02:02",
                 alleles=(
                     "C*01:01:01 - C*02:02:02;C*10:01:10 - C*20:01;"
-                    "C*10:01:10 - C*22:22:22;C*10:01:15 - C*20:02:03"
+                    "C*10:01:10 - C*22:22:22"
                 ),
                 ambiguous=1,
                 homozygous=0,
                 mismatch_count=1,
-                mismatches="100:A->T;150:T->G/R",
+                mismatches="150:T->G/R",
                 exon2="CCAC",
                 intron="",
                 exon3="AGGCT",
@@ -1019,20 +1124,25 @@ def test_pair_exons(
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("B*01:01:01", "B*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
-                    mismatches=[],
+                    mismatches=[
+                        HLAMismatch(index=75, sequence_base="A", standard_base="G"),
+                    ],
                 ),
                 HLACombinedStandard(
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("B*10:01:15", "B*20:02:03"),),
-                ): HLAMatchDetails(mismatch_count=1, mismatches=[]),
+                ): HLAMatchDetails(
+                    mismatches=[
+                        HLAMismatch(index=100, sequence_base="A", standard_base="T"),
+                    ],
+                ),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("B*10:01:10", "B*20:22:20"),),
                 ): HLAMatchDetails(
-                    mismatch_count=3,
                     mismatches=[
-                        HLAMismatch(index=150, sequence_base="T", standard_base="R")
+                        HLAMismatch(index=150, sequence_base="T", standard_base="R"),
+                        HLAMismatch(index=250, sequence_base="T", standard_base="R"),
                     ],
                 ),
                 HLACombinedStandard(
@@ -1042,9 +1152,7 @@ def test_pair_exons(
                         ("B*10:01:10", "B*22:22:22"),
                     ),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
-                        HLAMismatch(index=100, sequence_base="A", standard_base="T"),
                         HLAMismatch(index=150, sequence_base="T", standard_base="G"),
                     ],
                 ),
@@ -1060,7 +1168,7 @@ def test_pair_exons(
                 ambiguous=1,
                 homozygous=0,
                 mismatch_count=1,
-                mismatches="100:A->T;150:T->G",
+                mismatches="75:A->G;100:A->T;150:T->G",
                 exon2="CCAC",
                 intron="",
                 exon3="AGGCT",
@@ -1074,16 +1182,15 @@ def test_pair_exons(
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("B*01:01:01", "B*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="T"),
+                        HLAMismatch(index=150, sequence_base="T", standard_base="G"),
                     ],
                 ),
                 HLACombinedStandard(
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("B*10:01:15", "B*20:02:03"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="C"),
                         HLAMismatch(index=175, sequence_base="G", standard_base="T"),
@@ -1093,9 +1200,11 @@ def test_pair_exons(
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("B*10:01:10", "B*20:22:20"),),
                 ): HLAMatchDetails(
-                    mismatch_count=3,
                     mismatches=[
                         HLAMismatch(index=150, sequence_base="T", standard_base="R"),
+                        HLAMismatch(index=200, sequence_base="G", standard_base="T"),
+                        HLAMismatch(index=225, sequence_base="G", standard_base="R"),
+                        HLAMismatch(index=250, sequence_base="G", standard_base="Y"),
                     ],
                 ),
                 HLACombinedStandard(
@@ -1105,10 +1214,8 @@ def test_pair_exons(
                         ("B*10:01:10", "B*22:22:22"),
                     ),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="T"),
-                        HLAMismatch(index=150, sequence_base="T", standard_base="G"),
                         HLAMismatch(index=175, sequence_base="G", standard_base="Y"),
                     ],
                 ),
@@ -1123,7 +1230,7 @@ def test_pair_exons(
                 ),
                 ambiguous=1,
                 homozygous=0,
-                mismatch_count=1,
+                mismatch_count=2,
                 mismatches="100:A->C/T;150:T->G;175:G->T/Y",
                 exon2="CCAC",
                 intron="",
@@ -1193,17 +1300,16 @@ def test_hla_interpretation_row_summary_row_bad_case():
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("A*01:01:01", "A*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=0,
                     mismatches=[],
                 ),
                 HLACombinedStandard(
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:15", "A*20:02:03"),),
-                ): HLAMatchDetails(mismatch_count=0, mismatches=[]),
+                ): HLAMatchDetails(mismatches=[]),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:10", "A*20:22:20"),),
-                ): HLAMatchDetails(mismatch_count=0, mismatches=[]),
+                ): HLAMatchDetails(mismatches=[]),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 10, 2),
                     possible_allele_pairs=(
@@ -1211,7 +1317,6 @@ def test_hla_interpretation_row_summary_row_bad_case():
                         ("A*10:01:10", "A*22:22:22"),
                     ),
                 ): HLAMatchDetails(
-                    mismatch_count=0,
                     mismatches=[],
                 ),
             },
@@ -1230,7 +1335,6 @@ def test_hla_interpretation_row_summary_row_bad_case():
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("A*01:01:01", "A*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="T"),
                     ],
@@ -1238,18 +1342,18 @@ def test_hla_interpretation_row_summary_row_bad_case():
                 HLACombinedStandard(
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:15", "A*20:02:03"),),
-                ): HLAMatchDetails(mismatch_count=0, mismatches=[]),
+                ): HLAMatchDetails(mismatches=[]),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:10", "A*20:22:20"),),
-                ): HLAMatchDetails(mismatch_count=0, mismatches=[]),
+                ): HLAMatchDetails(mismatches=[]),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 10, 2),
                     possible_allele_pairs=(
                         ("A*10:01:10", "A*20:01"),
                         ("A*10:01:10", "A*22:22:22"),
                     ),
-                ): HLAMatchDetails(mismatch_count=0, mismatches=[]),
+                ): HLAMatchDetails(mismatches=[]),
             },
             [
                 ("A*10:01:10 - A*20:01|A*10:01:10 - A*22:22:22", ""),
@@ -1266,17 +1370,16 @@ def test_hla_interpretation_row_summary_row_bad_case():
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("A*01:01:01", "A*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=0,
                     mismatches=[],
                 ),
                 HLACombinedStandard(
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:15", "A*20:02:03"),),
-                ): HLAMatchDetails(mismatch_count=0, mismatches=[]),
+                ): HLAMatchDetails(mismatches=[]),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("A*10:01:10", "A*20:22:20"),),
-                ): HLAMatchDetails(mismatch_count=0, mismatches=[]),
+                ): HLAMatchDetails(mismatches=[]),
                 HLACombinedStandard(
                     standard_bin=(2, 4, 10, 2),
                     possible_allele_pairs=(
@@ -1284,7 +1387,6 @@ def test_hla_interpretation_row_summary_row_bad_case():
                         ("A*10:01:10", "A*22:22:22"),
                     ),
                 ): HLAMatchDetails(
-                    mismatch_count=2,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="T"),
                         HLAMismatch(index=150, sequence_base="T", standard_base="G"),
@@ -1306,7 +1408,6 @@ def test_hla_interpretation_row_summary_row_bad_case():
                     standard_bin=(1, 4, 9, 4),
                     possible_allele_pairs=(("B*01:01:01", "B*02:02:02"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="T"),
                     ],
@@ -1315,7 +1416,6 @@ def test_hla_interpretation_row_summary_row_bad_case():
                     standard_bin=(1, 4, 9, 2),
                     possible_allele_pairs=(("B*10:01:15", "B*20:02:03"),),
                 ): HLAMatchDetails(
-                    mismatch_count=2,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="C"),
                         HLAMismatch(index=175, sequence_base="G", standard_base="T"),
@@ -1325,7 +1425,6 @@ def test_hla_interpretation_row_summary_row_bad_case():
                     standard_bin=(2, 4, 9, 2),
                     possible_allele_pairs=(("B*10:01:10", "B*20:22:20"),),
                 ): HLAMatchDetails(
-                    mismatch_count=1,
                     mismatches=[
                         HLAMismatch(index=150, sequence_base="T", standard_base="R"),
                     ],
@@ -1337,7 +1436,6 @@ def test_hla_interpretation_row_summary_row_bad_case():
                         ("B*10:01:10", "B*22:22:22"),
                     ),
                 ): HLAMatchDetails(
-                    mismatch_count=3,
                     mismatches=[
                         HLAMismatch(index=100, sequence_base="A", standard_base="T"),
                         HLAMismatch(index=150, sequence_base="T", standard_base="G"),
