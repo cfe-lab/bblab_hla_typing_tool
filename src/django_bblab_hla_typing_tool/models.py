@@ -1,5 +1,5 @@
 from functools import cached_property
-from typing import Optional, cast
+from typing import cast
 
 from django.contrib.sessions.models import Session
 from django.db import models
@@ -56,24 +56,6 @@ class Run(models.Model):
     locus = models.CharField(max_length=1, choices=LOCI)
     hla_allele_list = models.ForeignKey(HLAAlleleList, on_delete=models.CASCADE)
     cancelled = models.BooleanField(null=False, default=False)
-
-    def _first_with_status(self, status: str) -> Optional["Interpretation"]:
-        """
-        A helper that retrieves the first Interpretation with the given status.
-        """
-        return self.interpretations.filter(status=status).first()
-
-    def currently_running(self) -> Optional["Interpretation"]:
-        """
-        Get the currently-running Interpretation if there is one.
-        """
-        return self._first_with_status(Interpretation.RUNNING)
-
-    def next_in_queue(self) -> Optional["Interpretation"]:
-        """
-        Get the next Interpretation to process if there is one.
-        """
-        return self._first_with_status(Interpretation.PENDING)
 
     def is_complete(self) -> bool:
         return all(
