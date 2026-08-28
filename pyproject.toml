@@ -78,7 +78,7 @@ package = true
 hla-algorithm = { git = "https://github.com/cfe-lab/hla_algorithm", tag = "v1.1.0" }
 
 [tool.pytest.ini_options]
-pythonpath = [".", "src", "development_project"]
+pythonpath = ["development_project"]
 minversion = "6.0"
 # addopts = "-ra -n 4 --cov --cov-report term --cov-report xml --strict-markers -m 'not slow'"
 # markers = [

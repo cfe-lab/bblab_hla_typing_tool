@@ -63,9 +63,10 @@ class Run(models.Model):
             in (
                 Interpretation.COMPLETE,
                 Interpretation.FAILED,
+                Interpretation.NO_MATCHING_STANDARDS,
                 Interpretation.STOPPED,
             )
-            for interp in self.run.interpretations.all()
+            for interp in self.interpretations.all()
         )
 
 
@@ -124,16 +125,16 @@ class SampleWithInvalidBases(models.Model):
 
 class Interpretation(models.Model):
     # These are job statuses:
-    RUNNING: str = "RUNNING"
     PENDING: str = "PENDING"
+    RUNNING: str = "RUNNING"
     COMPLETE: str = "COMPLETE"
     FAILED: str = "FAILED"
     NO_MATCHING_STANDARDS: str = "NO_MATCHING_STANDARDS"
     STOPPED: str = "STOPPED"
 
     STATUSES: dict[str, str] = {
-        RUNNING: "running",
         PENDING: "pending",
+        RUNNING: "running",
         COMPLETE: "complete",
         FAILED: "failed",
         NO_MATCHING_STANDARDS: "no matching standards",
