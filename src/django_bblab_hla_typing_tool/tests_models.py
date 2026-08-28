@@ -1,3 +1,5 @@
+from collections.abc import Generator
+from contextlib import nullcontext
 from datetime import datetime
 from importlib import import_module
 from pathlib import Path
@@ -8,10 +10,20 @@ import pytest
 from django.conf import settings
 from django.contrib.sessions.models import Session
 from django.core.files.base import ContentFile
-from hla_algorithm.models import HLASequence
+from hla_algorithm.hla_algorithm import HLAAlgorithm
+from hla_algorithm.models import (
+    AllelePairs,
+    HLACombinedStandard,
+    HLAInterpretation,
+    HLAMatchDetails,
+    HLAMismatch,
+    HLAProteinPair,
+    HLASequence,
+    MatchingAllelePair,
+)
 from hla_algorithm.utils import HLA_LOCUS
 
-from .models import HLAAlleleList, Interpretation, Run
+from .models import DbMatchingAllelePair, HLAAlleleList, Interpretation, Run
 
 # This is recommended in the Django docs, though SESSION_ENGINE may not be set
 # (in which case, sessions are database-backed):
@@ -30,7 +42,10 @@ INTERPRETATION_STATUS = Literal[
 
 
 @pytest.fixture
-def hla_allele_list(db) -> HLAAlleleList:
+def hla_allele_list(db, tmp_path: Path) -> Generator[HLAAlleleList, None, None]:
+    # Write files to a temp path:
+    settings.MEDIA_ROOT = str(tmp_path)
+
     hla_allele_list = HLAAlleleList(name="Standard BBLab allele list")
     # Trying to use the file itself caused a SuspiciousFileOperation, so:
     raw_allele_list: str = (
@@ -42,7 +57,11 @@ def hla_allele_list(db) -> HLAAlleleList:
         standards_yaml=ContentFile(raw_allele_list, name="bblab_hla_standards.yaml"),
     )
     hla_allele_list.save()
-    return hla_allele_list
+    yield hla_allele_list
+
+    # Now, clean the file since we're done with it.
+    if hla_allele_list.standards_yaml:
+        hla_allele_list.standards_yaml.delete()
 
 
 @pytest.fixture
@@ -196,3 +215,409 @@ def test_interpretation_get_hla_sequence(
         locus=locus,
     )
     assert interp.get_hla_sequence() == expected_result
+
+
+# Set up some fixtures for the next few tests.
+@pytest.fixture
+def interp(db, session, hla_allele_list) -> Interpretation:
+    run: Run = Run(
+        session=session,
+        mode="single sequence",
+        locus="B",
+        hla_allele_list=hla_allele_list,
+    )
+    run.save()
+
+    tz = ZoneInfo("America/Vancouver")
+    return run.interpretations.create(
+        start_time=datetime(2026, 8, 28, 12, 0, 0, tzinfo=tz),
+        end_time=datetime(2026, 8, 28, 13, 0, 0, tzinfo=tz),
+        index=1,
+        name="Dummy interpretation",
+        status=Interpretation.COMPLETE,
+        exon2="A" * 270,
+        intron="",
+        exon3="G" * 276,
+    )
+
+
+@pytest.fixture
+def hla_sequence() -> HLASequence:
+    return HLASequence(
+        name="Dummy interpretation",
+        locus="B",
+        two=(1,) * 270,
+        intron=(),
+        three=(4,) * 276,
+    )
+
+
+@pytest.fixture
+def b_allele_frequencies() -> dict[HLAProteinPair, int]:
+    return HLAAlgorithm.load_default_hla_frequencies()["B"]
+
+
+def test_interpretation_as_hla_interpretation(
+    interp: Interpretation,
+    hla_sequence: HLASequence,
+    b_allele_frequencies: dict[HLAProteinPair, int],
+):
+    # Create a few matches that all have one mismatch.
+    interp.matching_allele_pairs.create(
+        allele_1="B*15:01:01",
+        allele_2="B*17:02:02",
+        sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+    )
+    interp.matching_allele_pairs.create(
+        allele_1="B*01:01:01",
+        allele_2="B*02:02:02",
+        sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+    )  # identical to the first one
+    interp.matching_allele_pairs.create(
+        allele_1="B*15:15:15",
+        allele_2="B*100:01:01",
+        sequence="A" * 199 + "C" + "A" * 70 + "G" * 276,
+    )
+    interp.matching_allele_pairs.create(
+        allele_1="B*50:50:50",
+        allele_2="B*51:51:51",
+        sequence="A" * 270 + "G" * 99 + "C" + "G" * 176,
+    )
+
+    expected_result = HLAInterpretation(
+        hla_sequence=hla_sequence,
+        matches={
+            HLACombinedStandard(
+                standard_bin=(1,) * 99 + (5,) + (1,) * 170 + (4,) * 276,
+                possible_allele_pairs=(
+                    ("B*01:01:01", "B*02:02:02"),
+                    ("B*15:01:01", "B*17:02:02"),
+                ),
+            ): HLAMatchDetails(
+                mismatches=[
+                    HLAMismatch(index=100, sequence_base="A", standard_base="R")
+                ]
+            ),
+            HLACombinedStandard(
+                standard_bin=(1,) * 199 + (2,) + (1,) * 70 + (4,) * 276,
+                possible_allele_pairs=(("B*15:15:15", "B*100:01:01"),),
+            ): HLAMatchDetails(
+                mismatches=[
+                    HLAMismatch(index=200, sequence_base="A", standard_base="C")
+                ]
+            ),
+            HLACombinedStandard(
+                standard_bin=(1,) * 270 + (4,) * 99 + (2,) + (4,) * 176,
+                possible_allele_pairs=(("B*50:50:50", "B*51:51:51"),),
+            ): HLAMatchDetails(
+                mismatches=[
+                    HLAMismatch(index=370, sequence_base="G", standard_base="C")
+                ]
+            ),
+        },
+        allele_frequencies=b_allele_frequencies,
+    )
+
+    assert interp.as_hla_interpretation == expected_result
+
+
+@pytest.mark.parametrize(
+    "status, error_msg",
+    [
+        pytest.param(
+            Interpretation.PENDING,
+            "Analysis has not completed",
+            id="pending",
+        ),
+        pytest.param(
+            Interpretation.RUNNING,
+            "Analysis has not completed",
+            id="running",
+        ),
+        pytest.param(
+            Interpretation.FAILED,
+            "Analysis did not complete successfully",
+            id="failed",
+        ),
+        pytest.param(
+            Interpretation.NO_MATCHING_STANDARDS,
+            "Analysis did not complete successfully",
+            id="no_matching_standards",
+        ),
+        pytest.param(
+            Interpretation.STOPPED,
+            "Analysis did not complete successfully",
+            id="stopped",
+        ),
+    ],
+)
+def test_interpretation_as_hla_interpretation_not_complete(
+    interp: Interpretation,
+    status: INTERPRETATION_STATUS,
+    error_msg: str,
+):
+    interp.status = status
+    with pytest.raises(RuntimeError, match=error_msg):
+        interp.as_hla_interpretation
+
+
+def test_interpretation_as_hla_interpretation_run_before_and_after_complete(
+    interp: Interpretation,
+    hla_sequence: HLASequence,
+    b_allele_frequencies: dict[HLAProteinPair, int],
+):
+    interp.status = Interpretation.PENDING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.as_hla_interpretation
+
+    interp.status = Interpretation.RUNNING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.as_hla_interpretation
+
+    interp.matching_allele_pairs.create(
+        allele_1="B*100:01:01",
+        allele_2="B*200:01:01",
+        sequence="A" * 270 + "G" * 276,
+    )
+    interp.status = Interpretation.COMPLETE
+
+    expected_result = HLAInterpretation(
+        hla_sequence=hla_sequence,
+        matches={
+            HLACombinedStandard(
+                standard_bin=(1,) * 270 + (4,) * 276,
+                possible_allele_pairs=(("B*100:01:01", "B*200:01:01"),),
+            ): HLAMatchDetails(mismatches=[]),
+        },
+        allele_frequencies=b_allele_frequencies,
+    )
+    assert interp.as_hla_interpretation == expected_result
+
+
+@pytest.mark.parametrize(
+    "badly_ended_status",
+    [
+        pytest.param(Interpretation.FAILED, id="failed"),
+        pytest.param(Interpretation.NO_MATCHING_STANDARDS, id="no_matching_standards"),
+        pytest.param(Interpretation.STOPPED, id="stopped"),
+    ],
+)
+def test_interpretation_as_hla_interpretation_run_before_and_after_badly_ended(
+    interp: Interpretation,
+    badly_ended_status: INTERPRETATION_STATUS,
+):
+    interp.status = Interpretation.PENDING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.as_hla_interpretation
+
+    interp.status = Interpretation.RUNNING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.as_hla_interpretation
+
+    interp.status = badly_ended_status
+    with pytest.raises(RuntimeError, match="Analysis did not complete successfully"):
+        interp.as_hla_interpretation
+
+
+# Similar tests for best_matching_allele_pairs.
+def test_interpretation_best_matching_allele_pairs(
+    interp: Interpretation,
+):
+    # Create a few matches that all have one mismatch.
+    interp.matching_allele_pairs.create(
+        allele_1="B*15:01:01",
+        allele_2="B*17:02:02",
+        sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+    )
+    interp.matching_allele_pairs.create(
+        allele_1="B*01:01:01",
+        allele_2="B*02:02:02",
+        sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+    )  # identical to the first one
+    interp.matching_allele_pairs.create(
+        allele_1="B*15:15:15",
+        allele_2="B*100:01:01",
+        sequence="A" * 199 + "C" + "A" * 70 + "G" * 276,
+    )
+    interp.matching_allele_pairs.create(
+        allele_1="B*50:50:50",
+        allele_2="B*51:51:51",
+        sequence="A" * 270 + "G" * 99 + "C" + "G" * 176,
+    )
+
+    expected_result = AllelePairs(
+        allele_pairs=[
+            ("B*01:01:01", "B*02:02:02"),
+            ("B*15:01:01", "B*17:02:02"),
+            ("B*15:15:15", "B*100:01:01"),
+            ("B*50:50:50", "B*51:51:51"),
+        ]
+    )
+
+    assert interp.best_matching_allele_pairs == expected_result
+
+
+@pytest.mark.parametrize(
+    "status, error_msg",
+    [
+        pytest.param(
+            Interpretation.PENDING,
+            "Analysis has not completed",
+            id="pending",
+        ),
+        pytest.param(
+            Interpretation.RUNNING,
+            "Analysis has not completed",
+            id="running",
+        ),
+        pytest.param(
+            Interpretation.FAILED,
+            "Analysis did not complete successfully",
+            id="failed",
+        ),
+        pytest.param(
+            Interpretation.NO_MATCHING_STANDARDS,
+            "Analysis did not complete successfully",
+            id="no_matching_standards",
+        ),
+        pytest.param(
+            Interpretation.STOPPED,
+            "Analysis did not complete successfully",
+            id="stopped",
+        ),
+    ],
+)
+def test_interpretation_best_matching_allele_pairs_not_complete(
+    interp: Interpretation,
+    status: INTERPRETATION_STATUS,
+    error_msg: str,
+):
+    interp.status = status
+    with pytest.raises(RuntimeError, match=error_msg):
+        interp.best_matching_allele_pairs
+
+
+def test_interpretation_best_matching_allele_pairs_run_before_and_after_complete(
+    interp: Interpretation,
+):
+    interp.status = Interpretation.PENDING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.as_hla_interpretation
+
+    interp.status = Interpretation.RUNNING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.as_hla_interpretation
+
+    interp.matching_allele_pairs.create(
+        allele_1="B*100:01:01",
+        allele_2="B*200:01:01",
+        sequence="A" * 270 + "G" * 276,
+    )
+    interp.status = Interpretation.COMPLETE
+
+    expected_result = AllelePairs(allele_pairs=(("B*100:01:01", "B*200:01:01"),))
+    assert interp.best_matching_allele_pairs == expected_result
+
+
+@pytest.mark.parametrize(
+    "badly_ended_status",
+    [
+        pytest.param(Interpretation.FAILED, id="failed"),
+        pytest.param(Interpretation.NO_MATCHING_STANDARDS, id="no_matching_standards"),
+        pytest.param(Interpretation.STOPPED, id="stopped"),
+    ],
+)
+def test_interpretation_best_matching_allele_pairs_run_before_and_after_badly_ended(
+    interp: Interpretation,
+    badly_ended_status: INTERPRETATION_STATUS,
+):
+    interp.status = Interpretation.PENDING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.best_matching_allele_pairs
+
+    interp.status = Interpretation.RUNNING
+    with pytest.raises(RuntimeError, match="Analysis has not completed"):
+        interp.best_matching_allele_pairs
+
+    interp.status = badly_ended_status
+    with pytest.raises(RuntimeError, match="Analysis did not complete successfully"):
+        interp.best_matching_allele_pairs
+
+
+@pytest.mark.parametrize(
+    "sequence, expected_result_context",
+    [
+        pytest.param(
+            "A" * 99 + "C" + "A" * 99 + "R" + "A" * 70 + "G" * 99 + "T" + "G" * 176,
+            nullcontext(
+                [
+                    HLAMismatch(index=100, sequence_base="A", standard_base="C"),
+                    HLAMismatch(index=200, sequence_base="A", standard_base="R"),
+                    HLAMismatch(index=370, sequence_base="G", standard_base="T"),
+                ]
+            ),
+            id="good_case",
+        ),
+        pytest.param(
+            "",
+            pytest.raises(ValueError, match="standard must be non-trivial"),
+            id="zero_length_sequence",
+        ),
+        pytest.param(
+            "A" * 270 + "T" * 100 + "G" * 276,
+            pytest.raises(
+                ValueError, match="standard and sequence must be the same length"
+            ),
+            id="wrong_length_sequence",
+        ),
+    ],
+)
+def test_db_matching_allele_pair_mismatches(
+    interp: Interpretation,
+    sequence: str,
+    expected_result_context,
+):
+    matching_allele_pair: DbMatchingAllelePair = interp.matching_allele_pairs.create(
+        allele_1="B*01:01:01",
+        allele_2="B*02:02:02",
+        sequence=sequence,
+    )
+
+    with expected_result_context as e:
+        assert matching_allele_pair.mismatches() == e
+
+
+def test_db_matching_allele_pair_as_matching_allele_pair(interp: Interpretation):
+    sequence: str = (
+        "A" * 99 + "C" + "A" * 99 + "R" + "A" * 70 + "G" * 99 + "T" + "G" * 176
+    )
+    matching_allele_pair: DbMatchingAllelePair = interp.matching_allele_pairs.create(
+        allele_1="B*01:01:01", allele_2="B*02:02:02", sequence=sequence
+    )
+
+    expected_result = MatchingAllelePair(
+        standard_bin=(
+            (1,) * 99
+            + (2,)
+            + (1,) * 99
+            + (5,)
+            + (1,) * 70
+            + (4,) * 99
+            + (8,)
+            + (4,) * 176
+        ),
+        mismatch_count=3,
+        allele_1="B*01:01:01",
+        allele_2="B*02:02:02",
+    )
+    assert matching_allele_pair.as_matching_allele_pair == expected_result
+
+
+def test_db_matching_allele_pair_as_matching_allele_pair_mismatches_exception(
+    interp: Interpretation,
+):
+    matching_allele_pair: DbMatchingAllelePair = interp.matching_allele_pairs.create(
+        allele_1="B*01:01:01", allele_2="B*02:02:02", sequence=""
+    )
+    with pytest.raises(ValueError, match="standard must be non-trivial"):
+        matching_allele_pair.as_matching_allele_pair

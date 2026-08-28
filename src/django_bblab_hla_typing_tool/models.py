@@ -168,10 +168,12 @@ class Interpretation(models.Model):
             locus=cast(HLA_LOCUS, self.run.locus),
         )
 
-    @cached_property  # DOES THIS ACTUALLY WORK IF AN EXCEPTION IS RAISED?
+    @cached_property
     def as_hla_interpretation(self) -> HLAInterpretation:
-        if self.status != self.COMPLETE:
-            raise RuntimeError("HLA algorithm run has not completed")
+        if self.status in (self.PENDING, self.RUNNING):
+            raise RuntimeError("Analysis has not completed")
+        elif self.status in (self.FAILED, self.NO_MATCHING_STANDARDS, self.STOPPED):
+            raise RuntimeError("Analysis did not complete successfully")
 
         # Collect all of the MatchingAllelePairs found and collate them.
         combined_standards_and_counts: dict[HLACombinedStandard, int] = (
@@ -181,6 +183,7 @@ class Interpretation(models.Model):
             )
         )
 
+        locus: HLA_LOCUS = cast(HLA_LOCUS, self.run.locus)
         return HLAInterpretation(
             hla_sequence=self.get_hla_sequence(),
             matches={
@@ -188,12 +191,12 @@ class Interpretation(models.Model):
                     mismatches=HLAAlgorithm.get_mismatches(
                         combined_std.standard_bin,
                         self.get_hla_sequence().sequence_for_interpretation,
-                        cast(HLA_LOCUS, self.run.locus),
+                        locus,
                     ),
                 )
                 for combined_std in combined_standards_and_counts
             },
-            allele_frequencies=HLAAlgorithm.load_default_hla_frequencies(),
+            allele_frequencies=HLAAlgorithm.load_default_hla_frequencies()[locus],
         )
 
     @cached_property
