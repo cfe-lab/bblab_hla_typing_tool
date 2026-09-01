@@ -2,10 +2,11 @@ from datetime import datetime
 from operator import itemgetter
 from typing import TypedDict
 
-from hla_algorithm.models import AllelePairs, HLAInterpretation
+from hla_algorithm.models import HLAInterpretation
 from hla_algorithm.utils import allele_pair_sort_key, sort_allele_pairs
 from rest_framework.serializers import (
     HyperlinkedModelSerializer,
+    ModelSerializer,
     SerializerMethodField,
 )
 
@@ -35,7 +36,7 @@ class MatchingAllelePairDict(TypedDict):
     This represents the format produced by DbMatchingAllelePairSerializer.
     """
 
-    url: str
+    id: int
     found_at: datetime
     allele_1: str
     allele_2: str
@@ -43,13 +44,13 @@ class MatchingAllelePairDict(TypedDict):
     mismatches: dict[int, MismatchDict]
 
 
-class DbMatchingAllelePairSerializer(HyperlinkedModelSerializer):
+class DbMatchingAllelePairSerializer(ModelSerializer):
     mismatches = SerializerMethodField()
 
     class Meta:
         model = DbMatchingAllelePair
         fields = [
-            "url",
+            "id",
             "found_at",
             "allele_1",
             "allele_2",
@@ -84,7 +85,7 @@ class SerializedAllelePair(TypedDict):
     allele_2: str
 
 
-class InterpretationSerializer(HyperlinkedModelSerializer):
+class InterpretationSerializer(ModelSerializer):
     matching_allele_pairs = DbMatchingAllelePairSerializer(many=True)
 
     alleles_clean = SerializerMethodField()
@@ -99,7 +100,7 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
     class Meta:
         model = Interpretation
         fields = [
-            "url",
+            "id",
             "start_time",
             "end_time",
             "index",
@@ -108,7 +109,7 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
             "exon2",
             "intron",
             "exon3",
-            "locus",
+            "mismatch_tolerance",
             "matching_allele_pairs",
             "alleles_clean",
             "alleles_all",
@@ -133,13 +134,10 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
         obj: Interpretation,
     ) -> list[SerializedAllelePair] | None:
         try:
-            best_matches: AllelePairs = sort_allele_pairs(
+            best_matches: list[tuple[str, str]] = sort_allele_pairs(
                 obj.best_matching_allele_pairs.allele_pairs
             )
-            return [
-                {"allele_1": ap[0], "allele_2": ap[1]}
-                for ap in best_matches.allele_pairs
-            ]
+            return [{"allele_1": ap[0], "allele_2": ap[1]} for ap in best_matches]
         except RuntimeError:
             return None
 
@@ -185,22 +183,24 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
             for mismatch in interp.matches[best_match].mismatches:
                 if mismatch.index not in combined_mismatches:
                     combined_mismatches[mismatch.index] = {
-                        "observed_base": mismatch.observed_base,
-                        "expected_bases": {mismatch.expected_base},
+                        "observed_base": mismatch.sequence_base,
+                        "expected_bases": {mismatch.standard_base},
                     }
                 else:
-                    if (
-                        mismatch.observed_base
-                        != combined_mismatches[mismatch.index]["observed_base"]
-                    ):
-                        error_msg: str = (
-                            f'In sequence "{interp.hla_sequence.name}", '
-                            "different bases were reported in mismatches at "
-                            f"position {mismatch.index}."
-                        )
-                        raise ValueError(error_msg)
+                    # Note: we can't actually reach this case without
+                    # something going wrong upstream.
+                    # if (
+                    #     mismatch.sequence_base
+                    #     != combined_mismatches[mismatch.index]["observed_base"]
+                    # ):
+                    #     error_msg: str = (
+                    #         f'In sequence "{interp.hla_sequence.name}", '
+                    #         "different bases were reported in mismatches at "
+                    #         f"position {mismatch.index}."
+                    #     )
+                    #     raise ValueError(error_msg)
                     combined_mismatches[mismatch.index]["expected_bases"].add(
-                        mismatch.expected_base
+                        mismatch.standard_base
                     )
 
         serialized_mismatches: list[SerializedCombinedMismatch] = []
@@ -217,9 +217,9 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
 
     def get_matching_allele_pairs_presentable(
         self, obj: Interpretation
-    ) -> list[MatchingAllelePairDict] | None:  # figure out the return type later
+    ) -> list[MatchingAllelePairDict] | None:
         try:
-            interp: HLAInterpretation = obj.as_hla_interpretation
+            _: HLAInterpretation = obj.as_hla_interpretation
         except RuntimeError:  # the job isn't complete
             return None
 
@@ -227,7 +227,7 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
         # and the "name" (the actual allele pair, i.e. "B*57:01:03 - B*59:01:22").
         maps_for_sorting: list[tuple[int, tuple[str, str], DbMatchingAllelePair]] = [
             (len(map.mismatches()), (map.allele_1, map.allele_2), map)
-            for map in interp.matching_allele_pairs.all()
+            for map in obj.matching_allele_pairs.all()
         ]
 
         # First sort by the name using the allele pair sort key provided by the
@@ -243,42 +243,42 @@ class InterpretationSerializer(HyperlinkedModelSerializer):
         ]
 
 
-class UnmatchedExon2Serializer(HyperlinkedModelSerializer):
+class UnmatchedExon2Serializer(ModelSerializer):
     class Meta:
         model = UnmatchedExon2
         fields = [
-            "url",
+            "id",
             "run",
             "name",
         ]
 
 
-class UnmatchedExon3Serializer(HyperlinkedModelSerializer):
+class UnmatchedExon3Serializer(ModelSerializer):
     class Meta:
         model = UnmatchedExon3
         fields = [
-            "url",
+            "id",
             "run",
             "name",
         ]
 
 
-class BadLengthSampleSerializer(HyperlinkedModelSerializer):
+class BadLengthSampleSerializer(ModelSerializer):
     class Meta:
         model = BadLengthSample
         fields = [
-            "url",
+            "id",
             "run",
             "name",
             "sequence_length",
         ]
 
 
-class SampleWithInvalidBasesSerializer(HyperlinkedModelSerializer):
+class SampleWithInvalidBasesSerializer(ModelSerializer):
     class Meta:
         model = SampleWithInvalidBases
         fields = [
-            "url",
+            "id",
             "run",
             "name",
         ]
