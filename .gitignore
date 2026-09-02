@@ -1,2 +1,6 @@
 **/*.pyc
 src/__pycache__
+**/.DS_Store
+development_project/.coverage
+**/coverage.xml
+development_project/db.sqlite3

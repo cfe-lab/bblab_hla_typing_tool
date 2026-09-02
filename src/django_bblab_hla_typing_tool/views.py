@@ -29,16 +29,16 @@ class SessionPermission(permissions.BasePermission):
         view: APIView,
         obj: Run,
     ):
-        requesting_session: Session = Session.get(request.session["session_key"])
+        requesting_session: Session = Session.objects.get(request.session.session_key)
         if obj.session == requesting_session:
             return True
         return False
 
 
 class RunViewSet(
-    mixins.CreateModelMixin,
+    # mixins.CreateModelMixin,
     mixins.RetrieveModelMixin,
-    mixins.UpdateModelMixin,
+    # mixins.UpdateModelMixin,
     viewsets.GenericViewSet,
 ):
     serializer_class = RunSerializer
@@ -52,8 +52,12 @@ class RunViewSet(
     )
     permission_classes = [SessionPermission]
 
-    def perform_create(self, serializer):
-        serializer.save(session=Session.get(self.request.session["session_key"]))
+    # FIXME we need a list endpoint that will tell the caller what runs are
+    # associated to this session.
+
+    # This isn't actually used (right now).
+    # def perform_create(self, serializer):
+    #     serializer.save(session=Session.get(self.request.session["session_key"]))
 
     @action(methods=["get"], detail=True)
     def get_csv(self, request, pk=None):
