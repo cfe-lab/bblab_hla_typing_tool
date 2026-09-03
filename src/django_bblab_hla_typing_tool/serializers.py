@@ -284,7 +284,7 @@ class SampleWithInvalidBasesSerializer(ModelSerializer):
         ]
 
 
-class RunSerializer(HyperlinkedModelSerializer):
+class RunSerializer(ModelSerializer):
     unmatched_exon2s = UnmatchedExon2Serializer(many=True)
     unmatched_exon3s = UnmatchedExon3Serializer(many=True)
     bad_length_samples = BadLengthSampleSerializer(many=True)
@@ -294,8 +294,7 @@ class RunSerializer(HyperlinkedModelSerializer):
     class Meta:
         model = Run
         fields = [
-            "url",
-            "session",
+            "id",
             "creation_time",
             "worker_channel_name",
             "mode",

@@ -6,14 +6,10 @@ let refreshTimer = null;
 let batchMode = false;
 let resultsBlob = null;
 let resultsURL = null;
-
-// This will be embedded into the page by the view:
-const sessionKey = JSON.parse(
-	document.getElementById('session_key').textContent
-);
+let runID = null;
 
 const hlaSocket = new WebSocket(
-	`ws://${window.location.host}/ws/hla/${sessionKey}/`
+	`ws://${window.location.host}/ws/hla/`
 );
 
 hlaSocket.addEventListener(
@@ -198,11 +194,12 @@ function displaySingleSequenceAnalysis(ssAnalysisData) {
 
 function refreshAnalysis() {
 	clearMessages();
-	runDataPromise = fetch(`run/${sessionKey}/`)
+	runDataPromise = fetch("run/")  // returns a list with exactly one entry
 	runDataPromise
-		.then((response) => response.json())
+		.then((response) => response.json()[0]) // get the first entry
 		.then(
 			(runData) => {
+				runID = runData["id"];
 				if (runData["mode"] == "batch") {
 					displayBatchAnalysis(runData);
 				} else {
@@ -560,7 +557,7 @@ function clearMessages() {
 }
 
 function showDownload(resultsFile) {
-	const runDataPromise = fetch(`run/${sessionKey}/get_csv`)
+	const runDataPromise = fetch(`run/${runID}/get_csv`)
 	runDataPromise
 		.then((response) => response.json())
 		.then(

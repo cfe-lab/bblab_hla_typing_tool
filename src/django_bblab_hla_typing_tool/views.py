@@ -29,16 +29,16 @@ class SessionPermission(permissions.BasePermission):
         view: APIView,
         obj: Run,
     ):
-        requesting_session: Session = Session.objects.get(request.session.session_key)
+        requesting_session: Session = Session.objects.get(
+            pk=request.session.session_key
+        )
         if obj.session == requesting_session:
             return True
         return False
 
 
 class RunViewSet(
-    # mixins.CreateModelMixin,
-    mixins.RetrieveModelMixin,
-    # mixins.UpdateModelMixin,
+    mixins.ListModelMixin,
     viewsets.GenericViewSet,
 ):
     serializer_class = RunSerializer
@@ -52,12 +52,11 @@ class RunViewSet(
     )
     permission_classes = [SessionPermission]
 
-    # FIXME we need a list endpoint that will tell the caller what runs are
-    # associated to this session.
-
-    # This isn't actually used (right now).
-    # def perform_create(self, serializer):
-    #     serializer.save(session=Session.get(self.request.session["session_key"]))
+    # We override get_queryset so that only the runs (and there should be only
+    # one) associated with the request's session is included.
+    def get_queryset(self):
+        session: Session = Session.objects.get(pk=self.request.session.session_key)
+        return self.queryset.filter(session=session)
 
     @action(methods=["get"], detail=True)
     def get_csv(self, request, pk=None):
@@ -67,7 +66,9 @@ class RunViewSet(
 
         csv_rows: list[HLAInterpretationRow] = []
         for interp in run.interpretations.order_by("index"):
-            csv_rows.append(HLAInterpretationRow.summary_row(interp))
+            csv_rows.append(
+                HLAInterpretationRow.summary_row(interp.as_hla_interpretation)
+            )
 
         output_content = StringIO()
         output_csv = csv.DictWriter(

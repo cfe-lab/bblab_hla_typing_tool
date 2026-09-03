@@ -48,7 +48,7 @@ class Run(models.Model):
     session = models.OneToOneField(
         Session,
         on_delete=models.CASCADE,
-        primary_key=True,
+        null=False,
     )
     creation_time = models.DateTimeField(auto_now_add=True)
     worker_channel_name = models.CharField(max_length=500, default="")
