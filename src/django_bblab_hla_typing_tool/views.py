@@ -4,37 +4,14 @@ from io import StringIO
 from django.contrib.sessions.models import Session
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
-from rest_framework import mixins, permissions, viewsets
+from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from .models import HLAAlleleList, Run
 from .serializers import RunSerializer
 from .utils import HLAInterpretationRow
-
-
-# The "session_key" field of request.session should be set in the
-# initial view that creates the page.  This will then get carried around
-# with all subsequent requests (e.g. API calls).
-class SessionPermission(permissions.BasePermission):
-    """
-    Determines whether the requesting session can access a view.
-    """
-
-    def has_object_permission(
-        self,
-        request: Request,
-        view: APIView,
-        obj: Run,
-    ):
-        requesting_session: Session = Session.objects.get(
-            pk=request.session.session_key
-        )
-        if obj.session == requesting_session:
-            return True
-        return False
 
 
 class RunViewSet(
@@ -50,16 +27,17 @@ class RunViewSet(
         "bad_length_samples",
         "samples_with_invalid_bases",
     )
-    permission_classes = [SessionPermission]
 
     # We override get_queryset so that only the runs (and there should be only
-    # one) associated with the request's session is included.
+    # one) associated with the request's session is included.  This also
+    # prevents Runs from being shown to connections with other sessions,
+    # eliminating the need for a custom permission.
     def get_queryset(self):
         session: Session = Session.objects.get(pk=self.request.session.session_key)
         return self.queryset.filter(session=session)
 
     @action(methods=["get"], detail=True)
-    def get_csv(self, request, pk=None):
+    def get_csv(self, request: Request, pk: int = None):
         run: Run = self.get_object()
         if not run.is_complete():
             return Response({"completed": False, "output_csv": None})
@@ -93,7 +71,7 @@ class RunViewSet(
 
 
 @require_GET
-def index(request):
+def index(request: Request):
     hla_allele_lists = HLAAlleleList.objects.all()
     if not request.session.session_key:
         request.session.create()
