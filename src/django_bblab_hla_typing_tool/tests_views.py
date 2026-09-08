@@ -1,11 +1,14 @@
+from collections.abc import Generator
 from datetime import datetime
 from importlib import import_module
+from pathlib import Path
 from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 import pytest
 from django.conf import settings
 from django.contrib.sessions.models import Session
+from django.core.files.base import ContentFile
 from django.test import Client
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
@@ -556,6 +559,55 @@ def test_get_queryset_only_shows_associated_runs(db, hla_allele_list: HLAAlleleL
     assert run_dict["id"] == run2.pk
 
 
-# def test_index(db, hla_allele_list: HLAAlleleList, client: Client):
-#     response: Response = client.get("/")
-#     # FIXME continue from here
+@pytest.mark.parametrize(
+    "raw_hla_allele_lists",
+    [
+        pytest.param(
+            [Path(__file__).parent / "testing" / "bblab_hla_standards.yaml"],
+            id="one_allele_list",
+        ),
+        pytest.param(
+            [
+                Path(__file__).parent / "testing" / "bblab_hla_standards.yaml",
+                Path(__file__).parent / "testing" / "hla_standards.yaml",
+            ],
+            id="two_allele_lists",
+        ),
+        pytest.param(
+            [
+                Path(__file__).parent / "testing" / "bblab_hla_standards.yaml",
+                Path(__file__).parent / "testing" / "bblab_hla_standards.yaml",
+                Path(__file__).parent / "testing" / "hla_standards.yaml",
+                Path(__file__).parent / "testing" / "bblab_hla_standards.yaml",
+            ],
+            id="typical_case",
+        ),
+    ],
+)
+def test_index(db, temp_media_root, raw_hla_allele_lists: list[Path], client: Client):
+    # Create HLAAlleleList objects:
+    allele_lists: list[HLAAlleleList] = []
+    for idx, raw_allele_list_path in enumerate(raw_hla_allele_lists):
+        hla_allele_list = HLAAlleleList(name=f"Allele list {idx}")
+        # Trying to use the file itself caused a SuspiciousFileOperation, so:
+        raw_allele_list_contents: str = raw_allele_list_path.read_text()
+
+        hla_allele_list = HLAAlleleList(
+            name=f"Allele list {idx}",
+            standards_yaml=ContentFile(
+                raw_allele_list_contents, name=f"hla_standards_{idx}.yaml"
+            ),
+        )
+        hla_allele_list.save()
+        allele_lists.append(hla_allele_list)
+
+    response: Response = client.get("/hla_typing/")
+    assert len(response.templates) == 1
+    response_template = response.templates[0]
+    assert response_template.name == "django_bblab_hla_typing_tool/index.html"
+    allele_lists = response.context["allele_lists"]
+    assert response.context["allele_lists"] == allele_lists
+
+    for allele_list in allele_lists:
+        if allele_list.standards_yaml:
+            allele_list.standards_yaml.delete()

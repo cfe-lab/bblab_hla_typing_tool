@@ -72,15 +72,12 @@ class RunViewSet(
 
 @require_GET
 def index(request: Request):
-    hla_allele_lists = HLAAlleleList.objects.all()
+    hla_allele_lists = list(HLAAlleleList.objects.all())
     if not request.session.session_key:
         request.session.create()
 
     return render(
         request,
-        "hla_typing/index.html",
-        {
-            "session_key": request.session.session_key,
-            "allele_lists": hla_allele_lists,
-        },
+        "django_bblab_hla_typing_tool/index.html",
+        {"allele_lists": hla_allele_lists},
     )

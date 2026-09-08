@@ -18,11 +18,13 @@ SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 
 
 @pytest.fixture
-def hla_allele_list(db, tmp_path: Path) -> Generator[HLAAlleleList, None, None]:
+def temp_media_root(db, tmp_path: Path) -> None:
     # Write files to a temp path:
     settings.MEDIA_ROOT = str(tmp_path)
 
-    hla_allele_list = HLAAlleleList(name="Standard BBLab allele list")
+
+@pytest.fixture
+def hla_allele_list(db, temp_media_root) -> Generator[HLAAlleleList, None, None]:
     # Trying to use the file itself caused a SuspiciousFileOperation, so:
     raw_allele_list: str = (
         Path(__file__).parent / "testing" / "bblab_hla_standards.yaml"
