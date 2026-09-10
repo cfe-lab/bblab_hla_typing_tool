@@ -63,7 +63,9 @@ class HLAJobInstruction(BaseModel):
 
 class HLAToolConsumer(WebsocketConsumer):
     def connect(self):
-        self.session: Session = self.scope["session"]
+        self.session: Session = Session.objects.get(
+            pk=self.scope["session"].session_key
+        )
         async_to_sync(self.channel_layer.group_add)(
             self.channel_group_name(self.session),
             self.channel_name,
@@ -154,7 +156,7 @@ class HLAToolConsumer(WebsocketConsumer):
             self.run.interpretations.create(
                 index=idx,
                 name=input_seq.name,
-                status="pending",
+                status=Interpretation.PENDING,
                 exon2=input_seq.two,
                 intron=input_seq.intron,
                 exon3=input_seq.three,
@@ -167,7 +169,7 @@ class HLAToolConsumer(WebsocketConsumer):
         async_to_sync(self.channel_layer.send)(
             "hla_worker",
             {
-                "type": "process_run",
+                "type": "worker_process_run",
                 "session_id": self.session.id,
                 "run_id": self.run.id,
             },
@@ -196,7 +198,7 @@ class HLAToolConsumer(WebsocketConsumer):
                 if run_cancelled:
                     async_to_sync(self.channel_layer.group_send)(
                         self.channel_group_name(self.session),
-                        {"type": "hla_controllers.run_cancelled"},
+                        {"type": "websocket_controller_run_cancelled"},
                     )
 
         elif received.instruction in ("batch", "single_sequence"):
@@ -220,17 +222,17 @@ class HLAToolConsumer(WebsocketConsumer):
             self.assign_run_to_worker()
             async_to_sync(self.channel_layer.group_send)(
                 self.channel_group_name(self.session),
-                {"type": "hla_controllers.run_started"},
+                {"type": "websocket_controller_run_started"},
             )
 
-    def run_started(self, event) -> None:
+    def websocket_controller_run_started(self, event) -> None:
         self.get_run_and_report_status()
 
-    def run_cancelled(self, event) -> None:
+    def websocket_controller_run_cancelled(self, event) -> None:
         self.run.refresh_from_db()
         self.send_json({"status": "run cancelled"})
 
-    def worker_started_run(self, event) -> None:
+    def websocket_controller_worker_started_run(self, event) -> None:
         # Information we expect back from the worker:
         # - the worker's channel name
         self.worker_channel_name = event["worker_channel_name"]
@@ -302,7 +304,7 @@ class HLAToolConsumer(WebsocketConsumer):
             status: str = f"batch interpretation {completed_or_running}"
             self.send_json({"status": status})
 
-    def progress_reported(self, event):
+    def websocket_controller_progress_reported(self, event):
         """
         Report (from the worker) that something has happened.
 
@@ -316,7 +318,7 @@ class HLAToolConsumer(WebsocketConsumer):
 
 
 # Types of messages the worker might get:
-# - process_run
+# - worker_process_run
 
 
 class StartRunEvent(BaseModel):
@@ -326,7 +328,7 @@ class StartRunEvent(BaseModel):
 
 
 class HLAToolWorkerConsumer(SyncConsumer):
-    def process_run(self, event) -> None:
+    def worker_process_run(self, event) -> None:
         params: StartRunEvent = StartRunEvent.model_validate(event)
 
         self.session: Session = Session.get(params.session_id)
@@ -343,7 +345,19 @@ class HLAToolWorkerConsumer(SyncConsumer):
             self.session
         )
 
-        self.hla_alg: HLAAlgorithm = HLAAlgorithm()  # FIXME we need to customize this
+        with self.run.hla_allele_list.standards_yaml:
+            self.hla_alg: HLAAlgorithm = HLAAlgorithm(
+                HLAAlgorithm.read_hla_standards(self.run.hla_allele_list.standards.yaml)
+            )
+
+        # Signal back to the caller that we're starting:
+        async_to_sync(self.channel_layer.group_send)(
+            self.controllers_group_name,
+            {
+                "type": "websocket_controller_worker_started_run",
+                "worker_channel_name": self.channel_name,
+            },
+        )
 
         for interp in self.run.interpretations.order_by("index"):
             self.perform_interpretation(interp, params.mismatch_tolerance)
@@ -353,15 +367,6 @@ class HLAToolWorkerConsumer(SyncConsumer):
         interpretation: Interpretation,
         mismatch_tolerance: int,
     ):
-        # Signal back to the caller that we're starting:
-        async_to_sync(self.channel_layer.group_send)(
-            self.controllers_group_name,
-            {
-                "type": "hla_controllers.worker_started_run",
-                "worker_channel_name": self.channel_name,
-            },
-        )
-
         interpretation.status = Interpretation.RUNNING
         interpretation.start_time = datetime.now()
         interpretation.save()
@@ -390,7 +395,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
             async_to_sync(self.channel_layer.group_send)(
                 self.controllers_group_name,
-                {"type": "hla_controllers.progress_reported"},
+                {"type": "websocket_controller_progress_reported"},
             )
             raise StopConsumer()
 
@@ -398,7 +403,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
             self.hla_alg.combine_standards_stepper(
                 matching_standards,
                 sequence.sequence_for_interpretation,
-                params.mismatch_tolerance,
+                interpretation.mismatch_tolerance,
             )
         )
 
@@ -425,7 +430,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 # Signal back to the controllers that we've got a result:
                 async_to_sync(self.channel_layer.group_send)(
                     self.controllers_group_name,
-                    {"type": "hla_controllers.progress_reported"},
+                    {"type": "websocket_controller_progress_reported"},
                 )
 
         # Job is actually finished; do the bookkeeping.
@@ -435,5 +440,6 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         # Signal back to the caller that the interpretation is done:
         async_to_sync(self.channel_layer.group_send)(
-            self.controllers_group_name, {"type": "hla_controllers.progress_reported"}
+            self.controllers_group_name,
+            {"type": "websocket_controller_progress_reported"},
         )
