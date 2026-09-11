@@ -2,6 +2,7 @@ import json
 from datetime import datetime
 from io import StringIO
 from typing import Generator, Literal, Optional, Self, cast
+from zoneinfo import ZoneInfo
 
 import Bio
 from asgiref.sync import async_to_sync
@@ -86,7 +87,7 @@ class HLAToolConsumer(WebsocketConsumer):
 
     @staticmethod
     def channel_group_name(session: Session) -> str:
-        return f"hla_tool_{session.id}"
+        return f"hla_tool_{session.pk}"
 
     def get_run_and_report_status(self):
         """
@@ -170,7 +171,7 @@ class HLAToolConsumer(WebsocketConsumer):
             "hla_worker",
             {
                 "type": "worker_process_run",
-                "session_id": self.session.id,
+                "session_key": self.session.pk,
                 "run_id": self.run.id,
             },
         )
@@ -214,7 +215,7 @@ class HLAToolConsumer(WebsocketConsumer):
                     # Having reached here, we know that the run is complete.
                     self.run.delete()
 
-                # This populates self.run and self.interpretations.
+                # This populates self.run.
                 self.create_run(received)
 
             # Kick off the job:
@@ -322,7 +323,7 @@ class HLAToolConsumer(WebsocketConsumer):
 
 
 class StartRunEvent(BaseModel):
-    session_id: int
+    session_key: str
     run_id: int
     mismatch_tolerance: int = 0
 
@@ -331,15 +332,11 @@ class HLAToolWorkerConsumer(SyncConsumer):
     def worker_process_run(self, event) -> None:
         params: StartRunEvent = StartRunEvent.model_validate(event)
 
-        self.session: Session = Session.get(params.session_id)
+        self.session: Session = Session.objects.get(pk=params.session_key)
 
-        self.run: Run = Run.get(params.run_id)
+        self.run: Run = Run.objects.get(pk=params.run_id)
         self.run.worker_channel_name = self.channel_name
         self.run.save()
-
-        self.interpretation: Interpretation = Interpretation.get(
-            params.interpretation_id
-        )
 
         self.controllers_group_name: str = HLAToolConsumer.channel_group_name(
             self.session
@@ -347,7 +344,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         with self.run.hla_allele_list.standards_yaml:
             self.hla_alg: HLAAlgorithm = HLAAlgorithm(
-                HLAAlgorithm.read_hla_standards(self.run.hla_allele_list.standards.yaml)
+                HLAAlgorithm.read_hla_standards(self.run.hla_allele_list.standards_yaml)
             )
 
         # Signal back to the caller that we're starting:
@@ -367,11 +364,13 @@ class HLAToolWorkerConsumer(SyncConsumer):
         interpretation: Interpretation,
         mismatch_tolerance: int,
     ):
+        # FIXME we maybe want to make this configurable
+        tz = ZoneInfo("America/Vancouver")
         interpretation.status = Interpretation.RUNNING
-        interpretation.start_time = datetime.now()
+        interpretation.start_time = datetime.now(tz=tz)
         interpretation.save()
 
-        locus: HLA_LOCUS = cast(HLA_LOCUS, interpretation.locus)
+        locus: HLA_LOCUS = cast(HLA_LOCUS, interpretation.run.locus)
         sequence: HLASequence = HLASequence(
             two=nuc2bin(interpretation.exon2),
             intron=nuc2bin(interpretation.intron),
@@ -383,14 +382,14 @@ class HLAToolWorkerConsumer(SyncConsumer):
         matching_standards: list[HLAStandardMatch] = (
             self.hla_alg.get_matching_standards(
                 sequence.sequence_for_interpretation,
-                self.hla_alg.hla_standards[locus],
+                self.hla_alg.hla_standards[locus].values(),
                 mismatch_tolerance,
             )
         )
         # If there are no matching standards, finish the interpretation.
         if len(matching_standards) == 0:
             interpretation.status = Interpretation.NO_MATCHING_STANDARDS
-            interpretation.end_time = datetime.now()
+            interpretation.end_time = datetime.now(tz=tz)
             interpretation.save()
 
             async_to_sync(self.channel_layer.group_send)(
@@ -422,7 +421,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
             if self.run.cancelled:
                 interpretation.status = interpretation.STOPPED
-                interpretation.end_time = datetime.now()
+                interpretation.end_time = datetime.now(tz=tz)
                 interpretation.save()
                 raise StopConsumer()
 
@@ -435,7 +434,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         # Job is actually finished; do the bookkeeping.
         interpretation.status = Interpretation.COMPLETE
-        interpretation.end_time = datetime.now()
+        interpretation.end_time = datetime.now(tz=tz)
         interpretation.save()
 
         # Signal back to the caller that the interpretation is done:

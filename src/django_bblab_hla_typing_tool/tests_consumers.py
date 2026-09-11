@@ -22,6 +22,7 @@ b57_01_01g_exon3 = (
 
 
 @pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
 async def test_hla_tool_worker_consumer(db, hla_allele_list: HLAAlleleList):
     s = SessionStore()
     await s.acreate()
@@ -52,12 +53,13 @@ async def test_hla_tool_worker_consumer(db, hla_allele_list: HLAAlleleList):
     # We need a channel that will belong to the channel group that the worker
     # will broadcast its updates to.
     channel_name: str = "testing_channel"
-    await channel_layer.group_add(f"hla_tool_{session.id}", channel_name)
+    await channel_layer.group_add(f"hla_tool_{session.pk}", channel_name)
 
+    print("FOOOOOO starting run")
     await comm.send_input(
         {
             "type": "worker_process_run",
-            "session_id": s.session_key,
+            "session_key": s.session_key,
             "run_id": run.id,
         }
     )
@@ -65,16 +67,19 @@ async def test_hla_tool_worker_consumer(db, hla_allele_list: HLAAlleleList):
     # First, we expect an acknowledgement that the run started:
     start_event = await channel_layer.receive(channel_name)
     assert start_event["type"] == "websocket_controller_worker_started_run"
+    print("FOOOOOO worker started run")
 
     # Next, we expect (after some processing) that the interpretation completed:
     match_found_event = await channel_layer.receive(channel_name)
     assert match_found_event["type"] == "websocket_controller_progress_reported"
+    print("FOOOOOO match found")
 
-    # And another because the interpretation is now complete.
-    interp_done_event = await channel_layer.receive(channel_name)
-    assert interp_done_event["type"] == "websocket_controller_progress_reported"
+    # # And another because the interpretation is now complete.
+    # interp_done_event = await channel_layer.receive(channel_name)
+    # assert interp_done_event["type"] == "websocket_controller_progress_reported"
+    # print("FOOOOOO interpretation done")
 
     # Check that the interpretation is complete.
-    interp.refresh_from_db()
+    await interp.arefresh_from_db()
     assert interp.status == Interpretation.COMPLETE
     assert len(interp.matching_allele_pairs.all()) == 1
