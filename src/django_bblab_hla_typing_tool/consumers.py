@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from io import StringIO
 from typing import Generator, Literal, Optional, Self, cast
 from zoneinfo import ZoneInfo
@@ -325,7 +325,6 @@ class HLAToolConsumer(WebsocketConsumer):
 class StartRunEvent(BaseModel):
     session_key: str
     run_id: int
-    mismatch_tolerance: int = 0
 
 
 class HLAToolWorkerConsumer(SyncConsumer):
@@ -357,17 +356,11 @@ class HLAToolWorkerConsumer(SyncConsumer):
         )
 
         for interp in self.run.interpretations.order_by("index"):
-            self.perform_interpretation(interp, params.mismatch_tolerance)
+            self.perform_interpretation(interp)
 
-    def perform_interpretation(
-        self,
-        interpretation: Interpretation,
-        mismatch_tolerance: int,
-    ):
-        # FIXME we maybe want to make this configurable
-        tz = ZoneInfo("America/Vancouver")
+    def perform_interpretation(self, interpretation: Interpretation):
         interpretation.status = Interpretation.RUNNING
-        interpretation.start_time = datetime.now(tz=tz)
+        interpretation.start_time = datetime.now(tz=UTC)
         interpretation.save()
 
         locus: HLA_LOCUS = cast(HLA_LOCUS, interpretation.run.locus)
@@ -383,18 +376,21 @@ class HLAToolWorkerConsumer(SyncConsumer):
             self.hla_alg.get_matching_standards(
                 sequence.sequence_for_interpretation,
                 self.hla_alg.hla_standards[locus].values(),
-                mismatch_tolerance,
+                mismatch_threshold=5,  # FIXME do we want this to be configurable?
             )
         )
         # If there are no matching standards, finish the interpretation.
         if len(matching_standards) == 0:
             interpretation.status = Interpretation.NO_MATCHING_STANDARDS
-            interpretation.end_time = datetime.now(tz=tz)
+            interpretation.end_time = datetime.now(tz=UTC)
             interpretation.save()
 
             async_to_sync(self.channel_layer.group_send)(
                 self.controllers_group_name,
-                {"type": "websocket_controller_progress_reported"},
+                {
+                    "type": "websocket_controller_progress_reported",
+                    "description": "no matching standards found",
+                },
             )
             raise StopConsumer()
 
@@ -421,7 +417,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
             if self.run.cancelled:
                 interpretation.status = interpretation.STOPPED
-                interpretation.end_time = datetime.now(tz=tz)
+                interpretation.end_time = datetime.now(tz=UTC)
                 interpretation.save()
                 raise StopConsumer()
 
@@ -429,16 +425,22 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 # Signal back to the controllers that we've got a result:
                 async_to_sync(self.channel_layer.group_send)(
                     self.controllers_group_name,
-                    {"type": "websocket_controller_progress_reported"},
+                    {
+                        "type": "websocket_controller_progress_reported",
+                        "description": "matching allele pair found",
+                    },
                 )
 
         # Job is actually finished; do the bookkeeping.
         interpretation.status = Interpretation.COMPLETE
-        interpretation.end_time = datetime.now(tz=tz)
+        interpretation.end_time = datetime.now(tz=UTC)
         interpretation.save()
 
         # Signal back to the caller that the interpretation is done:
         async_to_sync(self.channel_layer.group_send)(
             self.controllers_group_name,
-            {"type": "websocket_controller_progress_reported"},
+            {
+                "type": "websocket_controller_progress_reported",
+                "description": "interpretation finished",
+            },
         )

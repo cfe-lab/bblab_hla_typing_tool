@@ -27,12 +27,12 @@ def temp_media_root(db, tmp_path: Path) -> None:
 def hla_allele_list(db, temp_media_root) -> Generator[HLAAlleleList, None, None]:
     # Trying to use the file itself caused a SuspiciousFileOperation, so:
     raw_allele_list: str = (
-        Path(__file__).parent / "testing" / "bblab_hla_standards.yaml"
+        Path(__file__).parent / "testing" / "testing_hla_standards.yaml"
     ).read_text()
 
     hla_allele_list = HLAAlleleList(
-        name="Standard BBLab allele list",
-        standards_yaml=ContentFile(raw_allele_list, name="bblab_hla_standards.yaml"),
+        name="Reduced allele list for testing",
+        standards_yaml=ContentFile(raw_allele_list, name="testing_hla_standards.yaml"),
     )
     hla_allele_list.save()
     yield hla_allele_list

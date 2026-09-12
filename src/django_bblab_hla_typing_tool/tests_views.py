@@ -578,6 +578,7 @@ def test_get_queryset_only_shows_associated_runs(db, hla_allele_list: HLAAlleleL
                 Path(__file__).parent / "testing" / "bblab_hla_standards.yaml",
                 Path(__file__).parent / "testing" / "hla_standards.yaml",
                 Path(__file__).parent / "testing" / "bblab_hla_standards.yaml",
+                Path(__file__).parent / "testing" / "testing_hla_standards.yaml",
             ],
             id="typical_case",
         ),
