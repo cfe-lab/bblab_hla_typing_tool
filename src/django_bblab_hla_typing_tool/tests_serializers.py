@@ -420,7 +420,7 @@ class PartialCombinedMatchDict(TypedDict):
                     sequence="A" * 99 + "T" + "A" * 170 + "G" * 276,
                 ),
             ],
-            [1, 2, 5],
+            [0, 1, 2, 5],
             [
                 {
                     "sequence": "A" * 99 + "T" + "A" * 170 + "G" * 276,
@@ -543,6 +543,35 @@ class PartialCombinedMatchDict(TypedDict):
                     allele_1="B*15:01:01",
                     allele_2="B*17:02:02",
                     sequence="A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),
+            ],
+            [0, 1],
+            [
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
+                },
+            ],
+            id="two_matches_only_best_or_under_threshold_reported",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
                 ),  # 2 mismatches
                 DbMatchingAllelePair(
                     allele_1="B*18:01:01",
@@ -632,7 +661,181 @@ class PartialCombinedMatchDict(TypedDict):
                     "matches": [{"allele_1": "B*20:01:01", "allele_2": "B*21:02:02"}],
                 },
             ],
-            id="typical_case_no_collisions",
+            id="typical_case_no_collisions_high_threshold",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
+                ),  # 2 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "C" + "A" * 170 + "T" * 2 + "G" * 274,
+                ),  # 3 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*22:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 270 + "G" * 276,
+                ),  # 0 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "C" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+            ],
+            [2],
+            [
+                {
+                    "sequence": "A" * 270 + "G" * 276,
+                    "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "C" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "C",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*24:01:01", "allele_2": "B*25:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "T",
+                        },
+                        271: {
+                            "index": 271,
+                            "sequence_base": "G",
+                            "standard_base": "T",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
+                },
+            ],
+            id="typical_case_no_collisions_one_over_threshold",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
+                ),  # 2 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "C" + "A" * 170 + "T" * 2 + "G" * 274,
+                ),  # 3 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*22:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 270 + "G" * 276,
+                ),  # 0 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "C" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+            ],
+            [1],
+            [
+                {
+                    "sequence": "A" * 270 + "G" * 276,
+                    "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "C" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "C",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*24:01:01", "allele_2": "B*25:02:02"}],
+                },
+            ],
+            id="typical_case_no_collisions_two_over_threshold",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
+                ),  # 2 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "C" + "A" * 170 + "T" * 2 + "G" * 274,
+                ),  # 3 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*22:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 270 + "G" * 276,
+                ),  # 0 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "C" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+            ],
+            [0],
+            [
+                {
+                    "sequence": "A" * 270 + "G" * 276,
+                    "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
+                },
+            ],
+            id="typical_case_no_collisions_all_but_best_over_threshold",
         ),
         pytest.param(
             [
@@ -780,6 +983,354 @@ class PartialCombinedMatchDict(TypedDict):
                 },
             ],
             id="first_allele_pair_used_for_sorting_result",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, two of the below identical
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+                DbMatchingAllelePair(
+                    allele_1="B*10:01:01",
+                    allele_2="B*11:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*24:01:01 - B*25:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" * 2 + "G" * 274,
+                ),  # 3 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*21:10:01",
+                    allele_2="B*38:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*22:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 270 + "G" * 276,
+                ),  # 0 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*10:01:01 - B*11:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*35:01:01",
+                    allele_2="B*36:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+            ],
+            [3, 4, 10],
+            [
+                {
+                    "sequence": "A" * 270 + "G" * 276,
+                    "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "Y",
+                        },
+                    },
+                    "matches": [
+                        {"allele_1": "B*10:01:01", "allele_2": "B*11:02:02"},
+                        {"allele_1": "B*24:01:01", "allele_2": "B*25:02:02"},
+                    ],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                        271: {
+                            "index": 271,
+                            "sequence_base": "G",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [
+                        {"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"},
+                        {"allele_1": "B*21:10:01", "allele_2": "B*38:02:02"},
+                        {"allele_1": "B*35:01:01", "allele_2": "B*36:02:02"},
+                    ],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "R" * 2 + "G" * 274,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                        271: {
+                            "index": 271,
+                            "sequence_base": "G",
+                            "standard_base": "R",
+                        },
+                        272: {
+                            "index": 272,
+                            "sequence_base": "G",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*20:01:01", "allele_2": "B*21:02:02"}],
+                },
+            ],
+            id="typical_case_with_collisions_high_threshold",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, two of the below identical
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+                DbMatchingAllelePair(
+                    allele_1="B*10:01:01",
+                    allele_2="B*11:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*24:01:01 - B*25:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" * 2 + "G" * 274,
+                ),  # 3 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*21:10:01",
+                    allele_2="B*38:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*22:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 270 + "G" * 276,
+                ),  # 0 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*10:01:01 - B*11:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*35:01:01",
+                    allele_2="B*36:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+            ],
+            [2],
+            [
+                {
+                    "sequence": "A" * 270 + "G" * 276,
+                    "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "Y",
+                        },
+                    },
+                    "matches": [
+                        {"allele_1": "B*10:01:01", "allele_2": "B*11:02:02"},
+                        {"allele_1": "B*24:01:01", "allele_2": "B*25:02:02"},
+                    ],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                        271: {
+                            "index": 271,
+                            "sequence_base": "G",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [
+                        {"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"},
+                        {"allele_1": "B*21:10:01", "allele_2": "B*38:02:02"},
+                        {"allele_1": "B*35:01:01", "allele_2": "B*36:02:02"},
+                    ],
+                },
+            ],
+            id="typical_case_with_collisions_one_above_threshold",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, two of the below identical
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+                DbMatchingAllelePair(
+                    allele_1="B*10:01:01",
+                    allele_2="B*11:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*24:01:01 - B*25:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" * 2 + "G" * 274,
+                ),  # 3 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*21:10:01",
+                    allele_2="B*38:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*22:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 270 + "G" * 276,
+                ),  # 0 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*10:01:01 - B*11:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*35:01:01",
+                    allele_2="B*36:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+            ],
+            [1],
+            [
+                {
+                    "sequence": "A" * 270 + "G" * 276,
+                    "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
+                },
+                {
+                    "sequence": "A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "Y",
+                        },
+                    },
+                    "matches": [
+                        {"allele_1": "B*10:01:01", "allele_2": "B*11:02:02"},
+                        {"allele_1": "B*24:01:01", "allele_2": "B*25:02:02"},
+                    ],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {
+                            "index": 100,
+                            "sequence_base": "A",
+                            "standard_base": "R",
+                        },
+                    },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
+                },
+            ],
+            id="typical_case_with_collisions_several_above_threshold",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, two of the below identical
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch
+                DbMatchingAllelePair(
+                    allele_1="B*10:01:01",
+                    allele_2="B*11:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*24:01:01 - B*25:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" * 2 + "G" * 274,
+                ),  # 3 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*21:10:01",
+                    allele_2="B*38:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*22:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 270 + "G" * 276,
+                ),  # 0 mismatches
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "G" * 276,
+                ),  # 1 mismatch, identical to B*10:01:01 - B*11:02:02
+                DbMatchingAllelePair(
+                    allele_1="B*35:01:01",
+                    allele_2="B*36:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "R" + "G" * 275,
+                ),  # 2 mismatches, identical to B*15:01:01 - B*17:02:02
+            ],
+            [0],
+            [
+                {
+                    "sequence": "A" * 270 + "G" * 276,
+                    "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
+                },
+            ],
+            id="typical_case_with_collisions_only_best_match",
         ),
     ],
 )
