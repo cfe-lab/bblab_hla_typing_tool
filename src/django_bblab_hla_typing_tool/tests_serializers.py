@@ -70,7 +70,6 @@ def test_interpretation_serializer_accessors_analysis_not_complete(
         "homozygous",
         "mismatch_count",
         "mismatches",
-        "matching_allele_pairs_presentable",
     ]
     for field_name in fields_that_should_be_none:
         assert int_ser.data[field_name] is None
@@ -134,49 +133,6 @@ def test_interpretation_serializer_accessors(interp: Interpretation):
             "expected_bases": ["C"],
         },
     ]
-
-    # The dicts representing matching allele pairs have ids and dates that we
-    # don't care about, so we test "around" them:
-    expected_map_dicts = [
-        {
-            "allele_1": "B*01:01:01",
-            "allele_2": "B*02:02:02",
-            "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
-            "mismatches": {
-                100: {"index": 100, "sequence_base": "A", "standard_base": "R"},
-            },
-        },
-        {
-            "allele_1": "B*15:01:01",
-            "allele_2": "B*17:02:02",
-            "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
-            "mismatches": {
-                100: {"index": 100, "sequence_base": "A", "standard_base": "R"},
-            },
-        },
-        {
-            "allele_1": "B*15:15:15",
-            "allele_2": "B*100:01:01",
-            "sequence": "A" * 199 + "C" + "A" * 70 + "G" * 276,
-            "mismatches": {
-                200: {"index": 200, "sequence_base": "A", "standard_base": "C"},
-            },
-        },
-        {
-            "allele_1": "B*50:50:50",
-            "allele_2": "B*51:51:51",
-            "sequence": "A" * 270 + "G" * 99 + "C" + "G" * 176,
-            "mismatches": {
-                370: {"index": 370, "sequence_base": "G", "standard_base": "C"},
-            },
-        },
-    ]
-
-    for idx, map_dict in enumerate(int_ser.data["matching_allele_pairs_presentable"]):
-        expected_map_dict = expected_map_dicts[idx]
-
-        for field_name in ("allele_1", "allele_2", "sequence", "mismatches"):
-            assert map_dict[field_name] == expected_map_dict[field_name]
 
 
 @pytest.mark.parametrize(
@@ -358,12 +314,16 @@ def test_interpretation_serializer_get_mismatches(
 class PartialMAPDict(TypedDict):
     allele_1: str
     allele_2: str
+
+
+class PartialCombinedMatchDict(TypedDict):
     sequence: str
     mismatches: dict[int, MismatchDict]
+    matches: list[PartialMAPDict]
 
 
 @pytest.mark.parametrize(
-    "matching_allele_pairs, expected_result",
+    "matching_allele_pairs, mismatch_tolerances, expected_result",
     [
         pytest.param(
             [
@@ -373,12 +333,12 @@ class PartialMAPDict(TypedDict):
                     sequence="A" * 270 + "G" * 276,
                 ),
             ],
+            [0, 1, 5],
             [
                 {
-                    "allele_1": "B*15:01:01",
-                    "allele_2": "B*17:02:02",
                     "sequence": "A" * 270 + "G" * 276,
                     "mismatches": {},
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
                 },
             ],
             id="single_match_no_mismatches",
@@ -391,10 +351,9 @@ class PartialMAPDict(TypedDict):
                     sequence="A" * 99 + "T" + "A" * 170 + "G" * 276,
                 ),
             ],
+            [0, 1, 2, 5],
             [
                 {
-                    "allele_1": "B*15:01:01",
-                    "allele_2": "B*17:02:02",
                     "sequence": "A" * 99 + "T" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -403,6 +362,7 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "T",
                         },
                     },
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
                 },
             ],
             id="single_match_one_mismatch",
@@ -420,10 +380,9 @@ class PartialMAPDict(TypedDict):
                     sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
                 ),
             ],
+            [0, 1, 2, 5],
             [
                 {
-                    "allele_1": "B*15:01:01",
-                    "allele_2": "B*17:02:02",
                     "sequence": "A" * 99 + "T" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -432,10 +391,9 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "T",
                         },
                     },
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
                 },
                 {
-                    "allele_1": "B*18:01:01",
-                    "allele_2": "B*19:02:02",
                     "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -444,6 +402,7 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "R",
                         },
                     },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
                 },
             ],
             id="two_matches_in_order",
@@ -461,10 +420,9 @@ class PartialMAPDict(TypedDict):
                     sequence="A" * 99 + "T" + "A" * 170 + "G" * 276,
                 ),
             ],
+            [1, 2, 5],
             [
                 {
-                    "allele_1": "B*15:01:01",
-                    "allele_2": "B*17:02:02",
                     "sequence": "A" * 99 + "T" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -473,10 +431,9 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "T",
                         },
                     },
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
                 },
                 {
-                    "allele_1": "B*18:01:01",
-                    "allele_2": "B*19:02:02",
                     "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -485,6 +442,7 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "R",
                         },
                     },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
                 },
             ],
             id="two_matches_out_of_order",
@@ -502,10 +460,9 @@ class PartialMAPDict(TypedDict):
                     sequence="A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
                 ),
             ],
+            [2, 3, 5],
             [
                 {
-                    "allele_1": "B*18:01:01",
-                    "allele_2": "B*19:02:02",
                     "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -514,10 +471,9 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "R",
                         },
                     },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
                 },
                 {
-                    "allele_1": "B*15:01:01",
-                    "allele_2": "B*17:02:02",
                     "sequence": "A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
                     "mismatches": {
                         100: {
@@ -531,6 +487,7 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "T",
                         },
                     },
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
                 },
             ],
             id="two_matches_sorted_by_mismatch_count_in_order",
@@ -548,10 +505,9 @@ class PartialMAPDict(TypedDict):
                     sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
                 ),
             ],
+            [2, 3, 5],
             [
                 {
-                    "allele_1": "B*18:01:01",
-                    "allele_2": "B*19:02:02",
                     "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -560,10 +516,9 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "R",
                         },
                     },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
                 },
                 {
-                    "allele_1": "B*15:01:01",
-                    "allele_2": "B*17:02:02",
                     "sequence": "A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
                     "mismatches": {
                         100: {
@@ -577,6 +532,7 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "T",
                         },
                     },
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
                 },
             ],
             id="two_matches_sorted_by_mismatch_count_out_of_order",
@@ -609,16 +565,14 @@ class PartialMAPDict(TypedDict):
                     sequence="A" * 99 + "C" + "A" * 170 + "G" * 276,
                 ),  # 1 mismatch
             ],
+            [3, 4, 10],
             [
                 {
-                    "allele_1": "B*22:01:01",
-                    "allele_2": "B*23:02:02",
                     "sequence": "A" * 270 + "G" * 276,
                     "mismatches": {},
+                    "matches": [{"allele_1": "B*22:01:01", "allele_2": "B*23:02:02"}],
                 },
                 {
-                    "allele_1": "B*18:01:01",
-                    "allele_2": "B*19:02:02",
                     "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -627,10 +581,9 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "R",
                         },
                     },
+                    "matches": [{"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"}],
                 },
                 {
-                    "allele_1": "B*24:01:01",
-                    "allele_2": "B*25:02:02",
                     "sequence": "A" * 99 + "C" + "A" * 170 + "G" * 276,
                     "mismatches": {
                         100: {
@@ -639,10 +592,9 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "C",
                         },
                     },
+                    "matches": [{"allele_1": "B*24:01:01", "allele_2": "B*25:02:02"}],
                 },
                 {
-                    "allele_1": "B*15:01:01",
-                    "allele_2": "B*17:02:02",
                     "sequence": "A" * 99 + "T" + "A" * 170 + "T" + "G" * 275,
                     "mismatches": {
                         100: {
@@ -656,10 +608,9 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "T",
                         },
                     },
+                    "matches": [{"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"}],
                 },
                 {
-                    "allele_1": "B*20:01:01",
-                    "allele_2": "B*21:02:02",
                     "sequence": "A" * 99 + "C" + "A" * 170 + "T" * 2 + "G" * 274,
                     "mismatches": {
                         100: {
@@ -678,23 +629,190 @@ class PartialMAPDict(TypedDict):
                             "standard_base": "T",
                         },
                     },
+                    "matches": [{"allele_1": "B*20:01:01", "allele_2": "B*21:02:02"}],
                 },
             ],
-            id="typical_case",
+            id="typical_case_no_collisions",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),
+            ],
+            [1, 2, 5],
+            [
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {"index": 100, "sequence_base": "A", "standard_base": "R"}
+                    },
+                    "matches": [
+                        {"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"},
+                        {"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"},
+                    ],
+                },
+            ],
+            id="two_matches_merged_no_reordering",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "G" * 276,
+                ),
+            ],
+            [1, 2, 5],
+            [
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "G" * 276,
+                    "mismatches": {
+                        100: {"index": 100, "sequence_base": "A", "standard_base": "R"}
+                    },
+                    "matches": [
+                        {"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"},
+                        {"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"},
+                    ],
+                },
+            ],
+            id="two_matches_merged_reordering_needed",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                ),
+            ],
+            [2, 3, 5],
+            [
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                    "mismatches": {
+                        100: {"index": 100, "sequence_base": "A", "standard_base": "R"},
+                        271: {"index": 271, "sequence_base": "G", "standard_base": "Y"},
+                    },
+                    "matches": [
+                        {"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"},
+                        {"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"},
+                        {"allele_1": "B*20:01:01", "allele_2": "B*21:02:02"},
+                    ],
+                },
+            ],
+            id="several_pairs_merged_typical_case",
+        ),
+        pytest.param(
+            [
+                DbMatchingAllelePair(
+                    allele_1="B*18:01:01",
+                    allele_2="B*19:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*15:01:01",
+                    allele_2="B*17:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*20:01:01",
+                    allele_2="B*21:02:02",
+                    sequence="A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*10:01:01",
+                    allele_2="B*23:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "R" + "G" * 275,
+                ),
+                DbMatchingAllelePair(
+                    allele_1="B*24:01:01",
+                    allele_2="B*25:02:02",
+                    sequence="A" * 99 + "Y" + "A" * 170 + "R" + "G" * 275,
+                ),
+            ],
+            [2, 3, 5],
+            [
+                {
+                    "sequence": "A" * 99 + "Y" + "A" * 170 + "R" + "G" * 275,
+                    "mismatches": {
+                        100: {"index": 100, "sequence_base": "A", "standard_base": "Y"},
+                        271: {"index": 271, "sequence_base": "G", "standard_base": "R"},
+                    },
+                    "matches": [
+                        {"allele_1": "B*10:01:01", "allele_2": "B*23:02:02"},
+                        {"allele_1": "B*24:01:01", "allele_2": "B*25:02:02"},
+                    ],
+                },
+                {
+                    "sequence": "A" * 99 + "R" + "A" * 170 + "Y" + "G" * 275,
+                    "mismatches": {
+                        100: {"index": 100, "sequence_base": "A", "standard_base": "R"},
+                        271: {"index": 271, "sequence_base": "G", "standard_base": "Y"},
+                    },
+                    "matches": [
+                        {"allele_1": "B*15:01:01", "allele_2": "B*17:02:02"},
+                        {"allele_1": "B*18:01:01", "allele_2": "B*19:02:02"},
+                        {"allele_1": "B*20:01:01", "allele_2": "B*21:02:02"},
+                    ],
+                },
+            ],
+            id="first_allele_pair_used_for_sorting_result",
         ),
     ],
 )
-def test_interpretation_serializer_get_matching_allele_pairs_presentable(
+def test_interpretation_serializer_get_combined_matches(
     interp: Interpretation,
     matching_allele_pairs: list[DbMatchingAllelePair],
-    expected_result: list[PartialMAPDict],
+    mismatch_tolerances: list[int],
+    expected_result: list[PartialCombinedMatchDict],
 ):
     for matching_ap in matching_allele_pairs:
         matching_ap.interpretation = interp
         matching_ap.save()
 
-    int_ser = InterpretationSerializer(interp)
-    for idx, expected_result_entry in enumerate(expected_result):
-        result_entry = int_ser.data["matching_allele_pairs_presentable"][idx]
-        for entry_key in ("allele_1", "allele_2", "sequence", "mismatches"):
-            assert result_entry[entry_key] == expected_result_entry[entry_key]
+    for mt in mismatch_tolerances:
+        interp.mismatch_tolerance = mt
+        interp.save()
+
+        int_ser = InterpretationSerializer(interp)
+
+        for expected_result_entry, result_entry in zip(
+            expected_result, int_ser.data["combined_matches"], strict=True
+        ):
+            for field in ("sequence", "mismatches"):
+                assert result_entry[field] == expected_result_entry[field]
+            assert result_entry["mismatch_count"] == len(
+                expected_result_entry["mismatches"]
+            )
+            print(f"FOOOOOO {expected_result_entry['matches']}")
+            print(f"BAAAAAR {result_entry['matches']}")
+            for expected_match, match in zip(
+                expected_result_entry["matches"], result_entry["matches"], strict=True
+            ):
+                assert expected_match["allele_1"] == match["allele_1"]
+                assert expected_match["allele_2"] == match["allele_2"]
+                assert expected_result_entry["mismatches"] == match["mismatches"]
+                assert expected_result_entry["sequence"] == match["sequence"]

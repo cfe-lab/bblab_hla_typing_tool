@@ -2,10 +2,10 @@ from datetime import datetime
 from operator import itemgetter
 from typing import TypedDict
 
-from hla_algorithm.models import HLAInterpretation
+from hla_algorithm.hla_algorithm import HLAAlgorithm
+from hla_algorithm.models import HLACombinedStandard, HLAInterpretation
 from hla_algorithm.utils import allele_pair_sort_key, sort_allele_pairs
 from rest_framework.serializers import (
-    HyperlinkedModelSerializer,
     ModelSerializer,
     SerializerMethodField,
 )
@@ -42,6 +42,13 @@ class MatchingAllelePairDict(TypedDict):
     allele_2: str
     sequence: str
     mismatches: dict[int, MismatchDict]
+
+
+class CombinedMatchDict(TypedDict):
+    sequence: str
+    mismatches: dict[int, MismatchDict]
+    mismatch_count: int
+    matches: list[MatchingAllelePairDict]
 
 
 class DbMatchingAllelePairSerializer(ModelSerializer):
@@ -95,7 +102,7 @@ class InterpretationSerializer(ModelSerializer):
     mismatch_count = SerializerMethodField()
     mismatches = SerializerMethodField()
 
-    matching_allele_pairs_presentable = SerializerMethodField()
+    combined_matches = SerializerMethodField()
 
     class Meta:
         model = Interpretation
@@ -117,7 +124,7 @@ class InterpretationSerializer(ModelSerializer):
             "homozygous",
             "mismatch_count",
             "mismatches",
-            "matching_allele_pairs_presentable",
+            "combined_matches",
         ]
 
     def get_alleles_clean(self, obj: Interpretation) -> str | None:
@@ -215,32 +222,56 @@ class InterpretationSerializer(ModelSerializer):
 
         return serialized_mismatches
 
-    def get_matching_allele_pairs_presentable(
-        self, obj: Interpretation
-    ) -> list[MatchingAllelePairDict] | None:
-        try:
-            _: HLAInterpretation = obj.as_hla_interpretation
-        except RuntimeError:  # the job isn't complete
-            return None
+    def get_combined_matches(self, obj: Interpretation) -> list[CombinedMatchDict]:
+        # First, make a lookup table of matching allele pairs.
+        maps: dict[tuple[str, str], DbMatchingAllelePair] = {
+            (x.allele_1, x.allele_2): x for x in obj.matching_allele_pairs.all()
+        }
 
-        # Decorate the matching allele pairs with the number of mismatches
-        # and the "name" (the actual allele pair, i.e. "B*57:01:03 - B*59:01:22").
-        maps_for_sorting: list[tuple[int, tuple[str, str], DbMatchingAllelePair]] = [
-            (len(map.mismatches()), (map.allele_1, map.allele_2), map)
-            for map in obj.matching_allele_pairs.all()
-        ]
+        # Now, collate the matches by their sequence (since different pairs may
+        # produce the same sequence).
+        combined_standards: dict[HLACombinedStandard, int] = (
+            HLAAlgorithm.collate_matching_allele_pairs(
+                [x.as_matching_allele_pair for x in maps.values()],
+                mismatch_threshold=obj.mismatch_tolerance,
+            )
+        )
+
+        # Convert these into serialized output.
+        cms: list[CombinedMatchDict] = []
+        for cs, mismatch_count in combined_standards.items():
+            # Sort the matches using the allele pair sort key provided by the
+            # HLA algorithm package:
+            curr_matches: list[MatchingAllelePairDict] = [
+                DbMatchingAllelePairSerializer(maps[x]).data
+                for x in cs.possible_allele_pairs
+            ]
+            curr_matches.sort(
+                key=lambda match: allele_pair_sort_key(
+                    (match["allele_1"], match["allele_2"])
+                )
+            )
+            # There's at least one allele pair in this combined standard:
+            cms.append(
+                {
+                    "sequence": curr_matches[0]["sequence"],
+                    "mismatches": curr_matches[0]["mismatches"],
+                    "mismatch_count": mismatch_count,
+                    "matches": curr_matches,
+                }
+            )
 
         # First sort by the name using the allele pair sort key provided by the
         # HLA algorithm package:
-        maps_for_sorting.sort(
-            key=lambda decorated_ap: allele_pair_sort_key(decorated_ap[1])
+        cms.sort(
+            key=lambda cmd: allele_pair_sort_key(
+                (cmd["matches"][0]["allele_1"], cmd["matches"][0]["allele_2"])
+            )
         )
         # Then sort by the number of mismatches (ascending).
-        maps_for_sorting.sort(key=itemgetter(0))
+        cms.sort(key=itemgetter("mismatch_count"))
 
-        return [
-            DbMatchingAllelePairSerializer(map).data for _, __, map in maps_for_sorting
-        ]
+        return cms
 
 
 class UnmatchedExon2Serializer(ModelSerializer):

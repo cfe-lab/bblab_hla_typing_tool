@@ -162,16 +162,14 @@ function displaySingleSequenceAnalysis(ssAnalysisData) {
 	} else if (interp["status"] == "PENDING") {
 		analysisStarted = false;
 	} else {
-		for (const map of interp["matching_allele_pairs_presentable"]) {
+		for (const match of interp["combined_matches"]) {
 			matchingAllelePairsDiv.appendChild(
-				buildMatchingAllelePairElement(
-					map["allele_1"],
-					map["allele_2"],
+				buildMatchElement(
+					match["matches"].map((x) => [x["allele_1"], x["allele_2"]]),
 					map["mismatches"],
 					interp["exon2"],
 					interp["intron"],
-					interp["exon3"],
-					map["found_at"]
+					interp["exon3"]
 				)
 			);
 		}
@@ -309,19 +307,19 @@ function displayBatchErrors(
 	}
 }
 
-function buildMatchingAllelePairElement(
-	allele_1,
-	allele_2,
+function buildMatchElement(
+	allele_pairs,
 	mismatches,  // array of objects mapping index -> {index, sequence_base, standard_base}
 	exon2,
 	intron,
-	exon3,
-	found_time
+	exon3
 ) {
 	const div = document.createElement("div");
 	div.className = "matching_allele_pair";
 
-	addField(div, "Classification: ", `${allele_1} - ${allele_2}`);
+	const pairNames = allele_pairs.map((x) => `${x[0]} - ${x[1]}`).join("|")
+
+	addField(div, "Classification: ", pairNames);
 	addField(div, "Mismatches: ", mismatches.length);
 
 	let mismatch_positions_zero_indexed = [];
@@ -340,9 +338,6 @@ function buildMatchingAllelePairElement(
 	}
 
 	displaySeq(div, exon2, intron, exon3, mismatch_positions_zero_indexed);
-
-	addField(div, "Found at: ", found_time);
-
 	return div;
 }
 
