@@ -43,13 +43,17 @@ def hla_allele_list(db, temp_media_root) -> Generator[HLAAlleleList, None, None]
 
 
 @pytest.fixture
-def session(db) -> Session:
+def session_store(db):
     s = SessionStore()
     s.create()
+    return s
+
+
+@pytest.fixture
+def session(db, session_store) -> Session:
     return Session.objects.get(pk=s.session_key)
 
 
-# Set up some fixtures for the next few tests.
 @pytest.fixture
 def interp(db, session, hla_allele_list) -> Interpretation:
     run: Run = Run(

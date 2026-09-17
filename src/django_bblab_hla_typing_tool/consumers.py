@@ -2,7 +2,6 @@ import json
 from datetime import UTC, datetime
 from io import StringIO
 from typing import Generator, Literal, Optional, Self, cast
-from zoneinfo import ZoneInfo
 
 import Bio
 from asgiref.sync import async_to_sync
@@ -407,6 +406,10 @@ class HLAToolWorkerConsumer(SyncConsumer):
             try:
                 interpretation.refresh_from_db()
             except Interpretation.DoesNotExist:  # maybe the session closed
+                async_to_sync(self.channel_layer.group_send)(
+                    self.controllers_group_name,
+                    {"type": "interpretation_does_not_exist"},
+                )
                 raise StopConsumer()
 
             interpretation.matching_allele_pairs.create(
