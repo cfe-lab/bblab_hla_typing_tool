@@ -326,6 +326,10 @@ class StartRunEvent(BaseModel):
     run_id: int
 
 
+class RunCancelled(Exception):
+    pass
+
+
 class HLAToolWorkerConsumer(SyncConsumer):
     def worker_process_run(self, event) -> None:
         params: StartRunEvent = StartRunEvent.model_validate(event)
@@ -354,8 +358,20 @@ class HLAToolWorkerConsumer(SyncConsumer):
             },
         )
 
+        keep_processing: bool = True
         for interp in self.run.interpretations.order_by("index"):
-            self.perform_interpretation(interp)
+            if not keep_processing:
+                interp.status = Interpretation.STOPPED
+                continue
+
+            try:
+                self.perform_interpretation(interp)
+            except RunCancelled:
+                pass
+
+            self.run.refresh_from_db()
+            if self.run.cancelled:
+                keep_processing = False
 
     def perform_interpretation(self, interpretation: Interpretation):
         interpretation.status = Interpretation.RUNNING
@@ -402,27 +418,29 @@ class HLAToolWorkerConsumer(SyncConsumer):
         )
 
         for match_details in alg_stepper:
-            # Check that the job wasn't cancelled:
-            try:
-                interpretation.refresh_from_db()
-            except Interpretation.DoesNotExist:  # maybe the session closed
-                async_to_sync(self.channel_layer.group_send)(
-                    self.controllers_group_name,
-                    {"type": "interpretation_does_not_exist"},
+            with transaction.atomic():
+                # Check that the job wasn't cancelled:
+                try:
+                    interpretation.refresh_from_db()
+                except Interpretation.DoesNotExist:  # maybe the session closed
+                    async_to_sync(self.channel_layer.group_send)(
+                        self.controllers_group_name,
+                        {"type": "interpretation_does_not_exist"},
+                    )
+                    raise StopConsumer()
+
+                interpretation.matching_allele_pairs.create(
+                    allele_1=match_details.allele_1,
+                    allele_2=match_details.allele_2,
+                    sequence=bin2nuc(match_details.standard_bin),
                 )
-                raise StopConsumer()
 
-            interpretation.matching_allele_pairs.create(
-                allele_1=match_details.allele_1,
-                allele_2=match_details.allele_2,
-                sequence=bin2nuc(match_details.standard_bin),
-            )
-
+                self.run.refresh_from_db()
             if self.run.cancelled:
                 interpretation.status = interpretation.STOPPED
                 interpretation.end_time = datetime.now(tz=UTC)
                 interpretation.save()
-                raise StopConsumer()
+                raise RunCancelled()
 
             else:
                 # Signal back to the controllers that we've got a result:

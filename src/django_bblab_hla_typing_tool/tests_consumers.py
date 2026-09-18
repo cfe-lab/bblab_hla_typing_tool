@@ -1,9 +1,11 @@
-from unittest.mock import MagicMock
+from collections.abc import Generator
+from unittest.mock import MagicMock, call
 
 import pytest
 from channels.layers import get_channel_layer
 from channels.testing import ApplicationCommunicator
 from django.contrib.sessions.models import Session
+from hla_algorithm.models import MatchingAllelePair
 from hla_algorithm.utils import nuc2bin
 
 from .conftest import SessionStore
@@ -134,6 +136,11 @@ async def test_hla_tool_worker_consumer_no_matching_standards(
     mock_hla_algorithm_instance = MagicMock()
     mock_hla_algorithm_class.return_value = mock_hla_algorithm_instance
     mock_hla_algorithm_instance.get_matching_standards.return_value = []
+    mock_hla_algorithm_instance.hla_standards = {}
+    mock_b_standards = MagicMock()
+    mock_b_standards_values = MagicMock()
+    mock_b_standards.values.return_value = mock_b_standards_values
+    mock_hla_algorithm_instance.hla_standards["B"] = mock_b_standards
 
     comm = ApplicationCommunicator(
         HLAToolWorkerConsumer.as_asgi(),
@@ -168,6 +175,11 @@ async def test_hla_tool_worker_consumer_no_matching_standards(
     # The worker should then exit:
     await comm.wait()
 
+    mock_hla_algorithm_instance.get_matching_standards.assert_called_once_with(
+        (1,) * 270 + (4,) * 276,
+        mock_b_standards_values,
+        mismatch_threshold=5,
+    )
     mock_hla_algorithm_instance.combine_standards_stepper.assert_not_called()
     await interp.arefresh_from_db()
     assert interp.status == Interpretation.NO_MATCHING_STANDARDS
@@ -176,11 +188,16 @@ async def test_hla_tool_worker_consumer_no_matching_standards(
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_hla_tool_worker_consumer_interpretation_deleted_right_away(
+@pytest.mark.parametrize(
+    "iterations_before_delete",
+    [0, 1, 2, 5],
+)
+async def test_hla_tool_worker_consumer_interpretation_deleted(
     db,
     mocker,
     session_store,
     run: Run,
+    iterations_before_delete: int,
 ):
     await run.interpretations.acreate(
         index=1,
@@ -190,8 +207,7 @@ async def test_hla_tool_worker_consumer_interpretation_deleted_right_away(
         exon3="G" * 276,
     )
 
-    # Our script is that we start the interpretation and find no matching
-    # standards.
+    # We find matching standards and get a non-trivial answer.
     mock_hla_algorithm_class = mocker.patch(
         "django_bblab_hla_typing_tool.consumers.HLAAlgorithm"
     )
@@ -200,17 +216,33 @@ async def test_hla_tool_worker_consumer_interpretation_deleted_right_away(
     mock_hla_algorithm_instance.get_matching_standards.return_value = [MagicMock()]
 
     # We define a fake "stepper" which will delete the run (and therefore also
-    # the interpretation) before yielding a dummy value.
-    def fake_stepper():
-        print(f"FOOOOOOOO deleting run {run}")
+    # the interpretation) after the specified number of iterations.
+    def fake_stepper() -> Generator[MatchingAllelePair, None, None]:
+        for idx in range(iterations_before_delete):
+            yield MatchingAllelePair(
+                allele_1=f"B*{idx + 1}:01",
+                allele_2=f"B*{idx + 1}:02",
+                standard_bin=(1,) * idx + (2,) + (1,) * (269 - idx) + (4,) * 276,
+                mismatch_count=1,
+            )
         run.delete()
-        yield MagicMock()
+        yield MatchingAllelePair(
+            allele_1=f"B*{iterations_before_delete + 1}:01",
+            allele_2=f"B*{iterations_before_delete + 1}:02",
+            standard_bin=(
+                (1,) * iterations_before_delete
+                + (2,)
+                + (1,) * (269 - iterations_before_delete)
+                + (4,) * 276
+            ),
+            mismatch_count=1,
+        )
 
     mock_alg_stepper = MagicMock()
     mock_hla_algorithm_instance.combine_standards_stepper.return_value = (
         mock_alg_stepper
     )
-    mock_alg_stepper.side_effect = fake_stepper
+    mock_alg_stepper.__iter__.return_value = fake_stepper()
 
     comm = ApplicationCommunicator(
         HLAToolWorkerConsumer.as_asgi(),
@@ -236,8 +268,13 @@ async def test_hla_tool_worker_consumer_interpretation_deleted_right_away(
     start_event = await channel_layer.receive(channel_name)
     assert start_event["type"] == "websocket_controller_worker_started_run"
 
-    # After the first dummy match is found, it discovers that the interpretation
-    # is gone:
+    # Iterations before the deletion:
+    for _ in range(iterations_before_delete):
+        match_found_event = await channel_layer.receive(channel_name)
+        assert match_found_event["type"] == "websocket_controller_progress_reported"
+        assert match_found_event["description"] == "matching allele pair found"
+
+    # Then the deletion occurs:
     interp_dne_event = await channel_layer.receive(channel_name)
     assert interp_dne_event["type"] == "interpretation_does_not_exist"
 
@@ -249,3 +286,117 @@ async def test_hla_tool_worker_consumer_interpretation_deleted_right_away(
         (1,) * 270 + (4,) * 276,
         0,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "iterations_before_delete",
+    [0, 1, 2, 5],
+)
+async def test_hla_tool_worker_consumer_run_cancelled(
+    db,
+    mocker,
+    session_store,
+    run: Run,
+    iterations_before_delete: int,
+):
+    interp: Interpretation = await run.interpretations.acreate(
+        index=1,
+        name="Dummy interpretation",
+        status=Interpretation.PENDING,
+        exon2="A" * 270,
+        exon3="G" * 276,
+    )
+
+    # We find matching standards and get a non-trivial answer.
+    mock_hla_algorithm_class = mocker.patch(
+        "django_bblab_hla_typing_tool.consumers.HLAAlgorithm"
+    )
+    mock_hla_algorithm_instance = MagicMock()
+    mock_hla_algorithm_class.return_value = mock_hla_algorithm_instance
+    mock_hla_algorithm_instance.get_matching_standards.return_value = [MagicMock()]
+
+    # We define a fake "stepper" which will cancel the run after the desired
+    # number of iterations.  (Here we're assuming that iterations_before_delete
+    # should always be less than 270.)
+    def fake_stepper() -> Generator[MatchingAllelePair, None, None]:
+        for idx in range(iterations_before_delete):
+            yield MatchingAllelePair(
+                allele_1=f"B*{idx + 1}:01",
+                allele_2=f"B*{idx + 1}:02",
+                standard_bin=(1,) * idx + (2,) + (1,) * (269 - idx) + (4,) * 276,
+                mismatch_count=1,
+            )
+        run.cancelled = True
+        run.save()
+        yield MatchingAllelePair(
+            allele_1=f"B*{iterations_before_delete + 1}:01",
+            allele_2=f"B*{iterations_before_delete + 1}:02",
+            standard_bin=(
+                (1,) * iterations_before_delete
+                + (2,)
+                + (1,) * (269 - iterations_before_delete)
+                + (4,) * 276
+            ),
+            mismatch_count=1,
+        )
+
+    mock_alg_stepper = MagicMock()
+    mock_hla_algorithm_instance.combine_standards_stepper.return_value = (
+        mock_alg_stepper
+    )
+    mock_alg_stepper.__iter__.return_value = fake_stepper()
+
+    comm = ApplicationCommunicator(
+        HLAToolWorkerConsumer.as_asgi(),
+        {"session": session_store},
+    )
+
+    channel_layer = get_channel_layer()
+    # We need a channel that will belong to the channel group that the worker
+    # will broadcast its updates to.
+    channel_name: str = "testing_channel"
+    await channel_layer.group_add(f"hla_tool_{run.session.pk}", channel_name)
+
+    # Kick off the run:
+    await comm.send_input(
+        {
+            "type": "worker_process_run",
+            "session_key": session_store.session_key,
+            "run_id": run.id,
+        }
+    )
+
+    # First, we expect an acknowledgement that the run started:
+    start_event = await channel_layer.receive(channel_name)
+    assert start_event["type"] == "websocket_controller_worker_started_run"
+
+    # Iterations before the cancellation:
+    for _ in range(iterations_before_delete):
+        match_found_event = await channel_layer.receive(channel_name)
+        assert match_found_event["type"] == "websocket_controller_progress_reported"
+        assert match_found_event["description"] == "matching allele pair found"
+
+    # No messages after the cancellation; the worker should then exit:
+    await comm.wait()
+
+    mock_hla_algorithm_instance.combine_standards_stepper.assert_called_once_with(
+        mock_hla_algorithm_instance.get_matching_standards.return_value,
+        (1,) * 270 + (4,) * 276,
+        0,
+    )
+
+    await interp.arefresh_from_db()
+    assert interp.status == Interpretation.STOPPED
+    assert interp.start_time is not None
+    assert interp.end_time is not None
+    assert await interp.matching_allele_pairs.acount() == iterations_before_delete + 1
+
+    # Check that all the pairs we expect are there.
+    for idx in range(iterations_before_delete + 1):
+        await interp.matching_allele_pairs.aget(
+            allele_1=f"B*{idx + 1}:01",
+            allele_2=f"B*{idx + 1}:02",
+            sequence="A" * idx + "C" + "A" * (269 - idx) + "G" * 276,
+        )
