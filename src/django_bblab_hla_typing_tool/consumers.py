@@ -362,6 +362,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
         for interp in self.run.interpretations.order_by("index"):
             if not keep_processing:
                 interp.status = Interpretation.STOPPED
+                interp.save()
                 continue
 
             try:
@@ -370,8 +371,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 pass
 
             self.run.refresh_from_db()
-            if self.run.cancelled:
-                keep_processing = False
+            keep_processing = not self.run.cancelled
 
     def perform_interpretation(self, interpretation: Interpretation):
         interpretation.status = Interpretation.RUNNING
@@ -435,22 +435,24 @@ class HLAToolWorkerConsumer(SyncConsumer):
                     sequence=bin2nuc(match_details.standard_bin),
                 )
 
+                # Having reached here, we know self.run must exist (because
+                # we're in a transaction and interpretation exists):
                 self.run.refresh_from_db()
+
             if self.run.cancelled:
-                interpretation.status = interpretation.STOPPED
+                interpretation.status = Interpretation.STOPPED
                 interpretation.end_time = datetime.now(tz=UTC)
                 interpretation.save()
                 raise RunCancelled()
 
-            else:
-                # Signal back to the controllers that we've got a result:
-                async_to_sync(self.channel_layer.group_send)(
-                    self.controllers_group_name,
-                    {
-                        "type": "websocket_controller_progress_reported",
-                        "description": "matching allele pair found",
-                    },
-                )
+            # Signal back to the controllers that we've got a result:
+            async_to_sync(self.channel_layer.group_send)(
+                self.controllers_group_name,
+                {
+                    "type": "websocket_controller_progress_reported",
+                    "description": "matching allele pair found",
+                },
+            )
 
         # Job is actually finished; do the bookkeeping.
         interpretation.status = Interpretation.COMPLETE
