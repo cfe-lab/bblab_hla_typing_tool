@@ -6,7 +6,6 @@ from typing import Generator, Literal, Optional, Self, cast
 import Bio
 from asgiref.sync import async_to_sync
 from channels.consumer import SyncConsumer
-from channels.exceptions import StopConsumer
 from channels.generic.websocket import WebsocketConsumer
 from django.contrib.sessions.models import Session
 from django.db import transaction
@@ -19,7 +18,7 @@ from hla_algorithm.models import (
 from hla_algorithm.utils import HLA_LOCUS, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
-from .models import HLAAlleleList, Interpretation, Run
+from .models import DbMatchingAllelePair, HLAAlleleList, Interpretation, Run
 from .utils import HLAInterpretationRow, PairExonsResult, pair_exons
 
 # A message that we want to send through the websocket from the frontend can be:
@@ -170,7 +169,6 @@ class HLAToolConsumer(WebsocketConsumer):
             "hla_worker",
             {
                 "type": "worker_process_run",
-                "session_key": self.session.pk,
                 "run_id": self.run.id,
             },
         )
@@ -319,61 +317,96 @@ class HLAToolConsumer(WebsocketConsumer):
 
 # Types of messages the worker might get:
 # - worker_process_run
-
-
 class StartRunEvent(BaseModel):
-    session_key: str
     run_id: int
-
-
-class RunCancelled(Exception):
-    pass
 
 
 class HLAToolWorkerConsumer(SyncConsumer):
     def worker_process_run(self, event) -> None:
         params: StartRunEvent = StartRunEvent.model_validate(event)
 
-        self.session: Session = Session.objects.get(pk=params.session_key)
+        try:
+            self.run: Run = Run.objects.get(pk=params.run_id)
+            self.run.worker_channel_name = self.channel_name
+            self.run.save()
 
-        self.run: Run = Run.objects.get(pk=params.run_id)
-        self.run.worker_channel_name = self.channel_name
-        self.run.save()
-
-        self.controllers_group_name: str = HLAToolConsumer.channel_group_name(
-            self.session
-        )
-
-        with self.run.hla_allele_list.standards_yaml:
-            self.hla_alg: HLAAlgorithm = HLAAlgorithm(
-                HLAAlgorithm.read_hla_standards(self.run.hla_allele_list.standards_yaml)
+            self.controllers_group_name: str = HLAToolConsumer.channel_group_name(
+                self.run.session
             )
 
-        # Signal back to the caller that we're starting:
-        async_to_sync(self.channel_layer.group_send)(
-            self.controllers_group_name,
-            {
-                "type": "websocket_controller_worker_started_run",
-                "worker_channel_name": self.channel_name,
-            },
-        )
+            with self.run.hla_allele_list.standards_yaml:
+                self.hla_alg: HLAAlgorithm = HLAAlgorithm(
+                    HLAAlgorithm.read_hla_standards(
+                        self.run.hla_allele_list.standards_yaml
+                    )
+                )
 
-        keep_processing: bool = True
-        for interp in self.run.interpretations.order_by("index"):
-            if not keep_processing:
-                interp.status = Interpretation.STOPPED
-                interp.save()
-                continue
+            # Signal back to the caller that we're starting:
+            async_to_sync(self.channel_layer.group_send)(
+                self.controllers_group_name,
+                {
+                    "type": "websocket_controller_worker_started_run",
+                    "worker_channel_name": self.channel_name,
+                },
+            )
 
-            try:
-                self.perform_interpretation(interp)
-            except RunCancelled:
-                pass
+            keep_processing: bool = True
+            for interp in self.run.interpretations.order_by("index"):
+                if not keep_processing:
+                    interp.status = Interpretation.STOPPED
+                    interp.save()
+                    continue
 
-            self.run.refresh_from_db()
-            keep_processing = not self.run.cancelled
+                interp = self.perform_interpretation(interp)
+                # This object will have been updated by perform_interpretation,
+                # so no need to refresh it from DB before this:
+                if interp.status == Interpretation.NO_MATCHING_STANDARDS:
+                    async_to_sync(self.channel_layer.group_send)(
+                        self.controllers_group_name,
+                        {
+                            "type": "websocket_controller_progress_reported",
+                            "description": "no matching standards found",
+                            "name": interp.name,
+                            "index": interp.index,
+                        },
+                    )
+                elif interp.status == Interpretation.COMPLETE:
+                    async_to_sync(self.channel_layer.group_send)(
+                        self.controllers_group_name,
+                        {
+                            "type": "websocket_controller_progress_reported",
+                            "description": "interpretation finished",
+                            "name": interp.name,
+                            "index": interp.index,
+                        },
+                    )
+                # Note that there is a third possible result, which is that
+                # the interpretation was stopped; this will be dealt with by
+                # the next lines.
+                self.run.refresh_from_db()
+                keep_processing = not self.run.cancelled
 
-    def perform_interpretation(self, interpretation: Interpretation):
+        except (
+            Run.DoesNotExist,
+            Interpretation.DoesNotExist,
+            DbMatchingAllelePair.DoesNotExist,
+        ):
+            # The run and/or session is gone, so we just reset and go back to
+            # waiting for instructions.
+            self.run = None
+            async_to_sync(self.channel_layer.group_send)(
+                self.controllers_group_name,
+                {"type": "run_disappeared"},
+            )
+
+    def perform_interpretation(self, interpretation: Interpretation) -> Interpretation:
+        """
+        Perform the specified HLA interpretation.
+
+        Returns the input, freshly updated and saved with the result.
+        Alternately, it could raise Interpretation.DoesNotExist or
+        Run.DoesNotExist, which must be handled by the caller.
+        """
         interpretation.status = Interpretation.RUNNING
         interpretation.start_time = datetime.now(tz=UTC)
         interpretation.save()
@@ -399,15 +432,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
             interpretation.status = Interpretation.NO_MATCHING_STANDARDS
             interpretation.end_time = datetime.now(tz=UTC)
             interpretation.save()
-
-            async_to_sync(self.channel_layer.group_send)(
-                self.controllers_group_name,
-                {
-                    "type": "websocket_controller_progress_reported",
-                    "description": "no matching standards found",
-                },
-            )
-            raise StopConsumer()
+            return interpretation
 
         alg_stepper: Generator[MatchingAllelePair, None, None] = (
             self.hla_alg.combine_standards_stepper(
@@ -419,15 +444,10 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         for match_details in alg_stepper:
             with transaction.atomic():
-                # Check that the job wasn't cancelled:
                 try:
                     interpretation.refresh_from_db()
-                except Interpretation.DoesNotExist:  # maybe the session closed
-                    async_to_sync(self.channel_layer.group_send)(
-                        self.controllers_group_name,
-                        {"type": "interpretation_does_not_exist"},
-                    )
-                    raise StopConsumer()
+                except Interpretation.DoesNotExist:
+                    raise
 
                 interpretation.matching_allele_pairs.create(
                     allele_1=match_details.allele_1,
@@ -435,15 +455,12 @@ class HLAToolWorkerConsumer(SyncConsumer):
                     sequence=bin2nuc(match_details.standard_bin),
                 )
 
-                # Having reached here, we know self.run must exist (because
-                # we're in a transaction and interpretation exists):
-                self.run.refresh_from_db()
-
+            self.run.refresh_from_db()
             if self.run.cancelled:
                 interpretation.status = Interpretation.STOPPED
                 interpretation.end_time = datetime.now(tz=UTC)
                 interpretation.save()
-                raise RunCancelled()
+                return interpretation
 
             # Signal back to the controllers that we've got a result:
             async_to_sync(self.channel_layer.group_send)(
@@ -458,12 +475,4 @@ class HLAToolWorkerConsumer(SyncConsumer):
         interpretation.status = Interpretation.COMPLETE
         interpretation.end_time = datetime.now(tz=UTC)
         interpretation.save()
-
-        # Signal back to the caller that the interpretation is done:
-        async_to_sync(self.channel_layer.group_send)(
-            self.controllers_group_name,
-            {
-                "type": "websocket_controller_progress_reported",
-                "description": "interpretation finished",
-            },
-        )
+        return interpretation
