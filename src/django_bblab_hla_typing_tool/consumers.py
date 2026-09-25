@@ -6,7 +6,7 @@ from typing import Generator, Literal, Optional, Self, cast
 import Bio
 from asgiref.sync import async_to_sync
 from channels.consumer import SyncConsumer
-from channels.generic.websocket import WebsocketConsumer
+from channels.generic.websocket import JsonWebsocketConsumer
 from django.contrib.sessions.models import Session
 from django.db import transaction
 from hla_algorithm.hla_algorithm import HLAAlgorithm, LoadedStandards
@@ -60,7 +60,7 @@ class HLAJobInstruction(BaseModel):
         return self
 
 
-class HLAToolConsumer(WebsocketConsumer):
+class HLAToolConsumer(JsonWebsocketConsumer):
     def connect(self):
         self.session: Session = Session.objects.get(
             pk=self.scope["session"].session_key
@@ -69,13 +69,13 @@ class HLAToolConsumer(WebsocketConsumer):
             self.channel_group_name(self.session),
             self.channel_name,
         )
+        self.accept()
 
         # Check for an existing run attached to this session, e.g. if this
         # is a second tab/window opened, or if the user has navigated away
         # and then back:
         self.run: Optional[Run] = None
         self.get_run_and_report_status()
-        self.accept()
 
     def disconnect(self, close_code):
         async_to_sync(self.channel_layer.group_discard)(
@@ -260,19 +260,19 @@ class HLAToolConsumer(WebsocketConsumer):
                 self.send_json(
                     {
                         "status": "single sequence interpretation running",
-                        "matches": [
-                            {
-                                "allele_1": map.allele_1,
-                                "allele_2": map.allele_2,
-                                "sequence": map.sequence,
-                                "mismatches": [
-                                    mm.model_dump() for mm in map.mismatches.all()
-                                ],
-                                "time_found": map.found_at,
-                            }
-                            for map in current_interp.matching_allele_pairs.all()
-                        ],
-                        "start_time": current_interp.start_time,
+                        # "matches": [
+                        #     {
+                        #         "allele_1": map.allele_1,
+                        #         "allele_2": map.allele_2,
+                        #         "sequence": map.sequence,
+                        #         "mismatches": [
+                        #             mm.model_dump() for mm in map.mismatches.all()
+                        #         ],
+                        #         "time_found": map.found_at,
+                        #     }
+                        #     for map in current_interp.matching_allele_pairs.all()
+                        # ],
+                        # "start_time": current_interp.start_time,
                     }
                 )
             elif current_interp.status == Interpretation.COMPLETE:

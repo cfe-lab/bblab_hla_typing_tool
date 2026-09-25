@@ -51,14 +51,14 @@ def session_store(db):
 
 @pytest.fixture
 def session(db, session_store) -> Session:
-    return Session.objects.get(pk=s.session_key)
+    return Session.objects.get(pk=session_store.session_key)
 
 
 @pytest.fixture
 def interp(db, session, hla_allele_list) -> Interpretation:
     run: Run = Run(
         session=session,
-        mode="single sequence",
+        mode=Run.SINGLE_SEQUENCE,
         locus="B",
         hla_allele_list=hla_allele_list,
     )
@@ -75,3 +75,41 @@ def interp(db, session, hla_allele_list) -> Interpretation:
         intron="",
         exon3="G" * 276,
     )
+
+
+@pytest.fixture
+def single_sequence_run(db, session_store, hla_allele_list: HLAAlleleList) -> Run:
+    session = Session.objects.get(pk=session_store.session_key)
+    run = Run(
+        session=session,
+        mode=Run.SINGLE_SEQUENCE,
+        locus="B",
+        hla_allele_list=hla_allele_list,
+    )
+    run.save()
+    return run
+
+
+@pytest.fixture
+def batch_run(db, session_store, hla_allele_list: HLAAlleleList) -> Run:
+    session = Session.objects.get(pk=session_store.session_key)
+    run = Run(
+        session=session,
+        mode=Run.BATCH,
+        locus="B",
+        hla_allele_list=hla_allele_list,
+    )
+    run.save()
+    return run
+
+
+@pytest.fixture
+def ssr_interp(db, single_sequence_run: Run) -> Interpretation:
+    interp: Interpretation = single_sequence_run.interpretations.create(
+        index=1,
+        name="Dummy interpretation",
+        status=Interpretation.PENDING,
+        exon2="A" * 270,
+        exon3="G" * 276,
+    )
+    return interp

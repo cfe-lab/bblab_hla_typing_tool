@@ -7,61 +7,14 @@ import pytest
 import yaml
 from channels.layers import get_channel_layer
 from channels.testing import ApplicationCommunicator
-from django.contrib.sessions.models import Session
 from hla_algorithm.models import MatchingAllelePair
 from hla_algorithm.utils import HLA_LOCUS, bin2nuc
 
-from .conftest import SessionStore
 from .consumers import HLAToolWorkerConsumer
-from .models import DbMatchingAllelePair, HLAAlleleList, Interpretation, Run
+from .models import DbMatchingAllelePair, Interpretation, Run
 
 with open(Path(__file__).parent / "testing" / "testing_hla_standards.yaml") as f:
     testing_standards = yaml.safe_load(f)["standards"]
-
-
-@pytest.fixture
-def session_store(db):
-    s = SessionStore()
-    s.create()
-    return s
-
-
-@pytest.fixture
-def single_sequence_run(db, session_store, hla_allele_list: HLAAlleleList) -> Run:
-    session = Session.objects.get(pk=session_store.session_key)
-    run = Run(
-        session=session,
-        mode="single sequence",
-        locus="B",
-        hla_allele_list=hla_allele_list,
-    )
-    run.save()
-    return run
-
-
-@pytest.fixture
-def batch_run(db, session_store, hla_allele_list: HLAAlleleList) -> Run:
-    session = Session.objects.get(pk=session_store.session_key)
-    run = Run(
-        session=session,
-        mode="batch",
-        locus="B",
-        hla_allele_list=hla_allele_list,
-    )
-    run.save()
-    return run
-
-
-@pytest.fixture
-def ssr_interp(db, single_sequence_run: Run) -> Interpretation:
-    interp: Interpretation = single_sequence_run.interpretations.create(
-        index=1,
-        name="Dummy interpretation",
-        status=Interpretation.PENDING,
-        exon2="A" * 270,
-        exon3="G" * 276,
-    )
-    return interp
 
 
 @pytest.fixture
@@ -131,7 +84,7 @@ async def prepared_channel_layer(
         ),
     ],
 )
-async def test_hla_tool_worker_consumer_single_sequence(
+async def test_single_sequence(
     db,
     single_sequence_run: Run,
     ssr_interp: Interpretation,
@@ -192,7 +145,7 @@ async def test_hla_tool_worker_consumer_single_sequence(
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_hla_tool_worker_consumer_batch(
+async def test_batch(
     db,
     batch_run: Run,
     worker_comm: ApplicationCommunicator,
@@ -251,6 +204,10 @@ async def test_hla_tool_worker_consumer_batch(
         assert match.sequence == expected_standard["exon2"] + expected_standard["exon3"]
 
 
+# To test the worker more deeply, we set up mocks to pretend to be the HLA
+# algorithm and manipulate the flow of the code.
+
+
 @dataclass
 class MockHLAStuff:
     klass: MagicMock
@@ -292,7 +249,7 @@ def mock_hla_algorithm_stuff(mocker) -> MockHLAStuff:
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_hla_tool_worker_consumer_no_matching_standards(
+async def test_no_matching_standards(
     db,
     single_sequence_run: Run,
     ssr_interp: Interpretation,
@@ -349,10 +306,10 @@ async def test_hla_tool_worker_consumer_no_matching_standards(
     "iterations_before_delete",
     [0, 1, 2, 5],
 )
-async def test_hla_tool_worker_consumer_interpretation_deleted(
+async def test_interpretation_deleted(
     db,
     single_sequence_run: Run,
-    ssr_interp: Interpretation,
+    ssr_interp: Interpretation,  # needs to be here for setup purposes
     mock_hla_algorithm_stuff: MockHLAStuff,
     worker_comm: ApplicationCommunicator,
     iterations_before_delete: int,
@@ -441,7 +398,7 @@ async def test_hla_tool_worker_consumer_interpretation_deleted(
     "iterations_before_cancel",
     [0, 1, 2, 5],
 )
-async def test_hla_tool_worker_consumer_run_cancelled(
+async def test_run_cancelled(
     db,
     single_sequence_run: Run,
     ssr_interp: Interpretation,
@@ -554,7 +511,7 @@ async def test_hla_tool_worker_consumer_run_cancelled(
     "num_matches",
     [1, 2, 5],
 )
-async def test_hla_tool_worker_consumer_no_problems(
+async def test_no_problems(
     db,
     single_sequence_run: Run,
     ssr_interp: Interpretation,
@@ -654,7 +611,7 @@ async def test_hla_tool_worker_consumer_no_problems(
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_hla_tool_worker_consumer_batch_no_matching_standards(
+async def test_batch_no_matching_standards(
     batch_run: Run,
     mock_hla_algorithm_stuff: MockHLAStuff,
     worker_comm: ApplicationCommunicator,
@@ -737,7 +694,7 @@ async def test_hla_tool_worker_consumer_batch_no_matching_standards(
     "iterations_before_delete",
     [0, 1, 2, 5],
 )
-async def test_hla_tool_worker_consumer_batch_run_deleted_during_first_interpretation(
+async def test_batch_run_deleted_during_first_interpretation(
     db,
     batch_run: Run,
     mock_hla_algorithm_stuff: MockHLAStuff,
@@ -846,7 +803,7 @@ async def test_hla_tool_worker_consumer_batch_run_deleted_during_first_interpret
     "iterations_before_delete",
     [0, 1, 2, 5],
 )
-async def test_hla_tool_worker_consumer_batch_run_deleted_during_second_interpretation(
+async def test_batch_run_deleted_during_second_interpretation(
     db,
     batch_run: Run,
     mock_hla_algorithm_stuff: MockHLAStuff,
@@ -1005,7 +962,7 @@ async def test_hla_tool_worker_consumer_batch_run_deleted_during_second_interpre
     "locus",
     ["A", "B", "C"],
 )
-async def test_hla_tool_worker_consumer_batch_run_cancelled_during_first_interpretation(
+async def test_batch_run_cancelled_during_first_interpretation(
     db,
     batch_run: Run,
     mock_hla_algorithm_stuff: MockHLAStuff,
@@ -1136,7 +1093,7 @@ async def test_hla_tool_worker_consumer_batch_run_cancelled_during_first_interpr
     "locus",
     ["A", "B", "C"],
 )
-async def test_hla_tool_worker_consumer_batch_run_cancelled_during_second_interpretation(
+async def test_batch_run_cancelled_during_second_interpretation(
     db,
     batch_run: Run,
     mock_hla_algorithm_stuff: MockHLAStuff,
@@ -1315,7 +1272,7 @@ async def test_hla_tool_worker_consumer_batch_run_cancelled_during_second_interp
     "locus",
     ["A", "B", "C"],
 )
-async def test_hla_tool_worker_consumer_batch_run_no_problems(
+async def test_batch_run_no_problems(
     db,
     batch_run: Run,
     mock_hla_algorithm_stuff: MockHLAStuff,
@@ -1492,7 +1449,7 @@ async def test_hla_tool_worker_consumer_batch_run_no_problems(
     "locus",
     ["A", "B", "C"],
 )
-async def test_hla_tool_worker_consumer_batch_run_typical_case(
+async def test_batch_run_typical_case(
     db,
     batch_run: Run,
     mock_hla_algorithm_stuff: MockHLAStuff,
