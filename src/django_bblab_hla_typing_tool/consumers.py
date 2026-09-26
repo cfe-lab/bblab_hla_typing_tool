@@ -62,19 +62,20 @@ class HLAJobInstruction(BaseModel):
 
 class HLAToolConsumer(JsonWebsocketConsumer):
     def connect(self):
+        self.accept()
+
         self.session: Session = Session.objects.get(
             pk=self.scope["session"].session_key
         )
+        self.run: Optional[Run] = None
         async_to_sync(self.channel_layer.group_add)(
             self.channel_group_name(self.session),
             self.channel_name,
         )
-        self.accept()
 
         # Check for an existing run attached to this session, e.g. if this
         # is a second tab/window opened, or if the user has navigated away
         # and then back:
-        self.run: Optional[Run] = None
         self.get_run_and_report_status()
 
     def disconnect(self, close_code):
@@ -86,18 +87,6 @@ class HLAToolConsumer(JsonWebsocketConsumer):
     @staticmethod
     def channel_group_name(session: Session) -> str:
         return f"hla_tool_{session.pk}"
-
-    def get_run_and_report_status(self):
-        """
-        Attach to the existing run to this session if there is one.
-
-        :param self: Description
-        """
-        try:
-            self.run = Run.objects.get(session=self.session)
-            self.report_status()
-        except Run.DoesNotExist:
-            pass
 
     def create_run(
         self,
@@ -185,7 +174,11 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                 run_cancelled: bool = False
                 with transaction.atomic():
                     try:
-                        self.run.refresh_from_db()
+                        self.run.refresh_from_db(
+                            from_queryset=Run.objects.prefetch_related(
+                                "interpretations"
+                            )
+                        )
                     except Run.DoesNotExist:
                         pass
                     if not self.run.is_complete() and not self.run.cancelled:
@@ -239,69 +232,6 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         # that the interpretation is now running.
         self.send_json({"status": "job started"})
 
-    def report_status(self):
-        """
-        Report the current status of the Run to the websocket.
-        """
-        try:
-            self.run.refresh_from_db()
-        except Run.DoesNotExist:
-            self.run = None
-            self.send_json({"status": "run cancelled"})
-            return
-
-        # FIXME add handling for the case where the run is cancelled; what
-        # do we report back in that case?
-
-        if self.run.mode == self.run.SINGLE_SEQUENCE:
-            current_interp: Interpretation = self.run.interpretations.first()
-
-            if current_interp.status == Interpretation.RUNNING:
-                self.send_json(
-                    {
-                        "status": "single sequence interpretation running",
-                        # "matches": [
-                        #     {
-                        #         "allele_1": map.allele_1,
-                        #         "allele_2": map.allele_2,
-                        #         "sequence": map.sequence,
-                        #         "mismatches": [
-                        #             mm.model_dump() for mm in map.mismatches.all()
-                        #         ],
-                        #         "time_found": map.found_at,
-                        #     }
-                        #     for map in current_interp.matching_allele_pairs.all()
-                        # ],
-                        # "start_time": current_interp.start_time,
-                    }
-                )
-            elif current_interp.status == Interpretation.COMPLETE:
-                self.send_json(
-                    {
-                        "status": "single sequence interpretation completed",
-                        "result": HLAInterpretationRow.summary_row(
-                            current_interp.build_interpretation()
-                        ).model_dump(),
-                        "start_time": current_interp.start_time,
-                        "end_time": current_interp.end_time,
-                    }
-                )
-            elif current_interp.status == Interpretation.FAILED:
-                self.send_json(
-                    {
-                        "status": "interpretation failed",
-                    }  # do we have any other details that we could send?  maybe pack it into the event
-                )
-            else:  # cancelled or pending
-                pass
-
-        else:  # this is a batch job
-            completed_or_running: str = "running"
-            if self.run.is_complete():
-                completed_or_running = "completed"
-            status: str = f"batch interpretation {completed_or_running}"
-            self.send_json({"status": status})
-
     def websocket_controller_progress_reported(self, event):
         """
         Report (from the worker) that something has happened.
@@ -312,7 +242,48 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         - a failure.
         Details will be fetched from the database.
         """
-        self.report_status()
+        self.get_run_and_report_status()
+
+    def get_run_and_report_status(self):
+        """
+        Attach to the existing run if applicable and report its status.
+        """
+        if self.run is None:
+            try:
+                self.run = Run.objects.prefetch_related("interpretations").get(
+                    session=self.session
+                )
+            except Run.DoesNotExist:
+                self.send_json({"status": "no run found"})
+                return
+        else:
+            try:
+                self.run.refresh_from_db(
+                    from_queryset=Run.objects.prefetch_related("interpretations")
+                )
+            except Run.DoesNotExist:
+                self.run = None
+                self.send_json({"status": "run deleted"})
+                return
+
+        if self.run.cancelled:
+            self.send_json({"status": "run cancelled"})
+            return
+
+        if self.run.mode == self.run.SINGLE_SEQUENCE:
+            current_interp: Interpretation = self.run.interpretations.first()
+
+            human_readable_status: str = Interpretation.STATUSES[current_interp.status]
+            self.send_json(
+                {"status": f"single sequence interpretation {human_readable_status}"}
+            )
+
+        else:  # this is a batch job
+            completed_or_running: str = "running"
+            if self.run.is_complete():
+                completed_or_running = "completed"
+            status: str = f"batch interpretation {completed_or_running}"
+            self.send_json({"status": status})
 
 
 # Types of messages the worker might get:

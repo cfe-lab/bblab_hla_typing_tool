@@ -34,6 +34,8 @@ hlaSocket.addEventListener(
 		} else if (
 			jobStatus == "single sequence interpretation running"
 			|| jobStatus == "single sequence interpretation completed"
+			|| jobStatus == "single sequence interpretation no matching standards"
+			|| jobStatus == "single sequence interpretation failed"
 			|| jobStatus == "batch interpretation running"
 			|| jobStatus == "batch interpretation completed"
 		) {
@@ -48,8 +50,9 @@ hlaSocket.addEventListener(
 				refreshTimer = setInterval(refreshAnalysis, intervalTime);
 			}
 		}
-		// FIXME we don't have any "interpretation failed" handling here or in the
-		// consumer!
+		// Do nothing on "single sequence interpretation stopped",
+		// "single sequence interpretation pending", or "no run found".
+		// FIXME flesh out what happens on "failed".
 	}
 );
 
