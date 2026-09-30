@@ -19,7 +19,7 @@ from hla_algorithm.utils import HLA_LOCUS, bin2nuc, nuc2bin
 from pydantic import BaseModel, model_validator
 
 from .models import DbMatchingAllelePair, HLAAlleleList, Interpretation, Run
-from .utils import HLAInterpretationRow, PairExonsResult, pair_exons
+from .utils import PairExonsResult, pair_exons
 
 # A message that we want to send through the websocket from the frontend can be:
 # - start a batch job
@@ -101,29 +101,30 @@ class HLAToolConsumer(JsonWebsocketConsumer):
 
         # Load the desired HLA allele list:
         hla_allele_list: HLAAlleleList = HLAAlleleList.objects.get(
-            job_instruction.hla_allele_list_key
+            pk=job_instruction.hla_allele_list_key
         )
         with hla_allele_list.standards_yaml:
             ls: LoadedStandards = HLAAlgorithm.read_hla_standards(
                 hla_allele_list.standards_yaml
             )
         example_standard_names: dict[HLA_LOCUS, str] = {
-            "A": sorted(ls.standards["A"].keys())[0],
-            "B": sorted(ls.standards["B"].keys())[0],
-            "C": sorted(ls.standards["C"].keys())[0],
+            "A": sorted(ls["standards"]["A"].keys())[0],
+            "B": sorted(ls["standards"]["B"].keys())[0],
+            "C": sorted(ls["standards"]["C"].keys())[0],
         }
 
         self.run: Run = Run(
             session=self.session,
             mode=job_instruction.instruction,
             hla_allele_list=hla_allele_list,
+            locus=job_instruction.locus,
         )
         self.run.save()
 
         result: PairExonsResult = pair_exons(
             Bio.SeqIO.parse(StringIO(job_instruction.input_fasta), "fasta"),
             job_instruction.locus,
-            ls.standards[job_instruction.locus][
+            ls["standards"][job_instruction.locus][
                 example_standard_names[job_instruction.locus]
             ],
         )
@@ -145,22 +146,13 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                 index=idx,
                 name=input_seq.name,
                 status=Interpretation.PENDING,
-                exon2=input_seq.two,
-                intron=input_seq.intron,
-                exon3=input_seq.three,
+                exon2=input_seq.exon2_str,
+                intron=input_seq.intron_str,
+                exon3=input_seq.exon3_str,
                 mismatch_tolerance=job_instruction.mismatch_tolerance,
             )
 
         return self.run
-
-    def assign_run_to_worker(self) -> None:
-        async_to_sync(self.channel_layer.send)(
-            "hla_worker",
-            {
-                "type": "worker_process_run",
-                "run_id": self.run.id,
-            },
-        )
 
     def receive(self, text_data):
         received: HLAJobInstruction = HLAJobInstruction.model_validate(
@@ -197,20 +189,26 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                 if self.run is not None:
                     try:
                         self.run.refresh_from_db()
+                        if not self.run.cancelled and not self.run.is_complete():
+                            self.send_json({"status": "run still in progress"})
+                            return
+                        # Having reached here, we know that the run is complete.
+                        self.run.delete()
                     except Run.DoesNotExist:
                         pass
-                    if not self.run.cancelled and not self.run.is_complete():
-                        self.send_json({"status": "run still in progress"})
-                        return
-                    # Having reached here, we know that the run is complete.
-                    self.run.delete()
 
                 # This populates self.run.
                 self.create_run(received)
 
             # Kick off the job:
             self.send_json({"status": "starting job"})
-            self.assign_run_to_worker()
+            async_to_sync(self.channel_layer.send)(
+                "hla_worker",
+                {
+                    "type": "worker_process_run",
+                    "run_id": self.run.id,
+                },
+            )
             async_to_sync(self.channel_layer.group_send)(
                 self.channel_group_name(self.session),
                 {"type": "websocket_controller_run_started"},

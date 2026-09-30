@@ -920,9 +920,6 @@ def test_pair_exons(
     sequence_records: list[SeqRecord],
     locus: HLA_LOCUS,
     expected_result: PairExonsResult,
-    # expected_paired: list[HLASequence],
-    # expected_unmatched_exon2: dict[str, Seq],
-    # expected_unmatched_exon3: dict[str, Seq],
 ):
     current_standard: HLARawStandard = HLA_STANDARDS[locus]
     fake_standard: HLAStandard = HLAStandard(
