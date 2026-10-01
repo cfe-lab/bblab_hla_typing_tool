@@ -3,14 +3,21 @@
 	<head>
 		<title>HLA Classification - New</title>
 		<link
-		href='https://fonts.googleapis.com/css?family=Numans|Ubuntu+Mono:400,700' rel='stylesheet' type='text/css'>
+			href='https://fonts.googleapis.com/css?family=Numans|Ubuntu+Mono:400,700'
+			rel='stylesheet' type='text/css'
+		/>
+		<!--
 		<link rel="stylesheet" type="text/css"
 			href="style.css?id=<?php echo rand(1,1000); ?>" />
+		-->
+		{% load static %}
+		<link rel="stylesheet" type="text/css" href="{% static 'hla_typing/style.css' %}" />
 		<meta name="robots" content="noindex" />  <!-- No thanks search engines! -->
-		<script src="scripts.js" type="text/javascript"></script>
+		<script src="{% static 'hla_typing/scripts.js' %}" type="text/javascript"></script>
 	</head>
 
 	<body>
+
 		<div id="tabs">
 			<span id="batch_tab">
 				Batch Mode
@@ -101,31 +108,34 @@
 			</form>
 		</div>
 
-		<span id="status"></span>
+		<div id="job">
+			<span id="status"></span>
+			<button type="button" id="cancel">Cancel</button>
 
-		<br/>
-		<a id="download" class="hidden" download="hla_results.csv">Download CSV</a>
+			<br/>
+			<a id="download" class="hidden" download="hla_results.csv">Download CSV</a>
 
-		<h2 id="tech_error_header" class="hidden">Technical Errors</h2>
-		<div id="tech_error"></div>
+			<h2 id="tech_error_header" class="hidden">Technical Errors</h2>
+			<div id="tech_error"></div>
 
-		<h2 id="error_header" class="hidden">Errors</h2>
-		<div id="error"></div>
+			<h2 id="error_header" class="hidden">Errors</h2>
+			<div id="error"></div>
 
-		<div id="batch_interpretations" class="hidden">
-			<h2 id="result_header">Results</h2>
-			<div id="result"></div>
+			<div id="batch_interpretations" class="hidden">
+				<h2 id="result_header">Results</h2>
+				<div id="results"></div>
 
-			<h3 id="currently_running_header">Currently running</h3>
-			<div id="currently_running"></div>
+				<h3 id="currently_running_header">Currently running</h3>
+				<div id="currently_running"></div>
 
-			<h3 id="pending_header">Pending</h3>
-			<div id="pending"></div>
-		</div>
+				<h3 id="pending_header">Pending</h3>
+				<div id="pending"></div>
+			</div>
 
-		<div id="single_sequence_interpretations" class="hidden">
-			<h2 id="matching_allele_pairs_header" class="hidden">Possible Matches</h2>
-			<div id="matching_allele_pairs"></div>
+			<div id="single_sequence_interpretations" class="hidden">
+				<h2 id="matching_allele_pairs_header" class="hidden">Possible Matches</h2>
+				<div id="matching_allele_pairs"></div>
+			</div>
 		</div>
 	</body>
 </html>

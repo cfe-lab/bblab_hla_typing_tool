@@ -27,7 +27,7 @@ from django_bblab_hla_typing_tool.routing import websocket_urlpatterns  # noqa: 
 
 application = ProtocolTypeRouter(
     {
-        "http": django_asgi_app(),
+        "http": django_asgi_app,
         "websocket": AllowedHostsOriginValidator(
             AuthMiddlewareStack(URLRouter(websocket_urlpatterns))
         ),

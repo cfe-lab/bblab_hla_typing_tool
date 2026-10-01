@@ -1,5 +1,5 @@
 from collections.abc import Generator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
 
 import pytest
@@ -7,10 +7,223 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from channels.testing import WebsocketCommunicator
 from django.contrib.sessions.models import Session
+from hla_algorithm.utils import HLA_LOCUS
 
-from .consumers import JOB_INSTRUCTION_TYPE, HLAToolConsumer
+from .consumers import JOB_INSTRUCTION_TYPE, HLAJobInstruction, HLAToolConsumer
 from .models import HLAAlleleList, Interpretation, Run
 from .tests_utils import HLA_STANDARDS
+
+
+@pytest.mark.parametrize(
+    (
+        "instruction, hla_allele_list_key, locus, mismatch_tolerance, "
+        "input_fasta, expected_result"
+    ),
+    [
+        pytest.param(
+            "cancel",
+            None,
+            None,
+            None,
+            None,
+            nullcontext(),
+            id="cancel_with_all_else_none",
+        ),
+        pytest.param(
+            "cancel",
+            1234,
+            "A",
+            5,
+            ">E12345-DRT\nCCTC\n",
+            nullcontext(),
+            id="cancel_with_all_else_filled",
+        ),
+        pytest.param(
+            "single_sequence",
+            1234,
+            "A",
+            5,
+            ">E12345-DRT\nCCTC\n",
+            nullcontext(),
+            id="single_sequence_all_filled",
+        ),
+        pytest.param(
+            "single_sequence",
+            None,
+            "A",
+            5,
+            ">E12345-DRT\nCCTC\n",
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="single_sequence_hla_allele_list_none",
+        ),
+        pytest.param(
+            "single_sequence",
+            1234,
+            None,
+            5,
+            ">E12345-DRT\nCCTC\n",
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="single_sequence_locus_none",
+        ),
+        pytest.param(
+            "single_sequence",
+            1234,
+            "A",
+            None,
+            ">E12345-DRT\nCCTC\n",
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="single_sequence_mismatch_tolerance_none",
+        ),
+        pytest.param(
+            "single_sequence",
+            1234,
+            "A",
+            5,
+            None,
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="single_sequence_input_fasta_none",
+        ),
+        pytest.param(
+            "single_sequence",
+            None,
+            None,
+            None,
+            None,
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="single_sequence_all_none",
+        ),
+        pytest.param(
+            "batch",
+            1234,
+            "C",
+            5,
+            ">E12345-DRT\nCCTC\n>E12346-DRT\nCCTG\n",
+            nullcontext(),
+            id="batch_all_filled",
+        ),
+        pytest.param(
+            "batch",
+            None,
+            "C",
+            5,
+            ">E12345-DRT\nCCTC\n>E12346-DRT\nCCTG\n",
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="batch_hla_allele_list_none",
+        ),
+        pytest.param(
+            "batch",
+            1234,
+            None,
+            5,
+            ">E12345-DRT\nCCTC\n>E12346-DRT\nCCTG\n",
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="batch_locus_none",
+        ),
+        pytest.param(
+            "batch",
+            1234,
+            "C",
+            None,
+            ">E12345-DRT\nCCTC\n>E12346-DRT\nCCTG\n",
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="batch_mismatch_tolerance_none",
+        ),
+        pytest.param(
+            "batch",
+            1234,
+            "C",
+            5,
+            None,
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="batch_input_fasta_none",
+        ),
+        pytest.param(
+            "batch",
+            None,
+            None,
+            None,
+            None,
+            pytest.raises(
+                ValueError,
+                match=(
+                    "HLA allele list, locus, mismatch tolerance, and sequences "
+                    "must all be specified"
+                ),
+            ),
+            id="batch_all_none",
+        ),
+    ],
+)
+def test_hla_job_instruction_check_instructions_complete(
+    instruction: JOB_INSTRUCTION_TYPE,
+    hla_allele_list_key: int | None,
+    locus: HLA_LOCUS | None,
+    mismatch_tolerance: int | None,
+    input_fasta: str | None,
+    expected_result,
+):
+    with expected_result:
+        HLAJobInstruction(
+            instruction=instruction,
+            hla_allele_list_key=hla_allele_list_key,
+            locus=locus,
+            mismatch_tolerance=mismatch_tolerance,
+            input_fasta=input_fasta,
+        )
 
 
 @pytest.mark.parametrize(
@@ -225,7 +438,6 @@ async def test_connect_batch_statuses(
 # Note that there is still one more branch in get_run_and_report_status that we
 # haven't tested; we'll get to it in subsequent tests.  (This is the case where
 # the run existed but was later deleted.)
-# FIXME actually do this
 
 
 @pytest.mark.asyncio
@@ -435,8 +647,8 @@ async def _run_triggered_helper(
     assert process_run_event["run_id"] == run.id
 
     # Then it signals all websocket consumers, including itself:
-    run_started_event = await cl.receive(channel_name)
-    assert run_started_event["type"] == "websocket_controller_run_started"
+    progress_reported_event = await cl.receive(channel_name)
+    assert progress_reported_event["type"] == "websocket_controller_progress_reported"
 
     status_msg = "single sequence interpretation pending"
     if mode == "batch":
@@ -662,9 +874,88 @@ async def test_create_run(
         assert process_run_event["run_id"] == run.id
 
         # Then it signals all websocket consumers, including itself:
-        run_started_event = await channel_layer.receive(channel_name)
-        assert run_started_event["type"] == "websocket_controller_run_started"
+        progress_reported_event = await channel_layer.receive(channel_name)
+        assert (
+            progress_reported_event["type"] == "websocket_controller_progress_reported"
+        )
 
         assert await websocket_comm.receive_json_from() == {
             "status": "batch interpretation running"
         }
+
+
+# Next, tests of the signals the consumer receives on the channel layer (rather
+# than from the websocket).  In these tests, note the use of `send_input`
+# rather than `send_to` or `send_json_to`.
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_websocket_controller_run_cancelled(
+    websocket_comm: WebsocketCommunicator,
+    single_sequence_run: Run,
+    ssr_interp: Interpretation,  # needed for setup
+):
+    async with _connect_to_websocket(
+        websocket_comm, "single sequence interpretation pending"
+    ):
+        # Cancel the run:
+        single_sequence_run.cancelled = True
+        await single_sequence_run.asave()
+
+        # Another HLAToolConsumer signals on the channel layer:
+        await websocket_comm.send_input({"type": "websocket_controller_run_cancelled"})
+
+        assert await websocket_comm.receive_json_from() == {"status": "run cancelled"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_websocket_controller_worker_started_run(
+    websocket_comm: WebsocketCommunicator,
+    single_sequence_run: Run,
+    ssr_interp: Interpretation,  # needed for setup
+):
+    async with _connect_to_websocket(
+        websocket_comm, "single sequence interpretation pending"
+    ):
+        # The worker starts the interpretation:
+        single_sequence_run.worker_channel_name = "foobarbaz"
+        await single_sequence_run.asave()
+        ssr_interp.start_time = datetime.now(tz=UTC)
+        ssr_interp.status = Interpretation.RUNNING
+        await ssr_interp.asave()
+
+        # The worker signals on the channel layer:
+        await websocket_comm.send_input(
+            {
+                "type": "websocket_controller_worker_started_run",
+                "worker_channel_name": "foobarbaz",
+            }
+        )
+
+        assert await websocket_comm.receive_json_from() == {"status": "job started"}
+
+
+# This doubles as the last test of `get_run_and_report_status`.
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_websocket_controller_progress_reported(
+    websocket_comm: WebsocketCommunicator,
+    single_sequence_run: Run,
+    ssr_interp: Interpretation,  # needed for setup
+):
+    async with _connect_to_websocket(
+        websocket_comm, "single sequence interpretation pending"
+    ):
+        # Delete the run:
+        await single_sequence_run.adelete()
+
+        # The worker (or another HLAToolConsumer) signals on the channel layer.
+        # If this happened for real, it would be due to a cancellation in another tab,
+        # say, at just the right time.
+        await websocket_comm.send_input(
+            {"type": "websocket_controller_progress_reported"}
+        )
+
+        assert await websocket_comm.receive_json_from() == {"status": "run deleted"}

@@ -211,11 +211,8 @@ class HLAToolConsumer(JsonWebsocketConsumer):
             )
             async_to_sync(self.channel_layer.group_send)(
                 self.channel_group_name(self.session),
-                {"type": "websocket_controller_run_started"},
+                {"type": "websocket_controller_progress_reported"},
             )
-
-    def websocket_controller_run_started(self, event) -> None:
-        self.get_run_and_report_status()
 
     def websocket_controller_run_cancelled(self, event) -> None:
         self.run.refresh_from_db()
@@ -232,9 +229,10 @@ class HLAToolConsumer(JsonWebsocketConsumer):
 
     def websocket_controller_progress_reported(self, event):
         """
-        Report (from the worker) that something has happened.
+        The worker or another HLAToolConsumer reports that something has happened.
 
         This may be:
+        - a run has started;
         - a matching allele pair was found;
         - the interpretation has completed; or
         - a failure.

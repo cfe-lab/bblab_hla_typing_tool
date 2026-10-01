@@ -88,6 +88,25 @@ const submit = document.getElementById("submit");
 submit.addEventListener("click", submitJob);
 
 
+function cancelJob() {
+	const jobInstructions = {
+		"instruction": "cancel",
+		"hla_allele_list_key": null,
+		"locus": null,
+		"mismatch_tolerance": null,
+		"input_fasta": null
+	};
+
+	hlaSocket.send(JSON.stringify(jobInstructions));
+	// Set a timer to refresh results in case we don't hear back from the
+	// socket.
+	refreshTimer = setInterval(refreshAnalysis, intervalTime);
+}
+
+const submit = document.getElementById("submit");
+submit.addEventListener("click", submitJob);
+
+
 function displayBatchAnalysis(batchAnalysisData) {
 	const statusDisplay = document.getElementById("status");
 	const completed = [];
