@@ -17,20 +17,21 @@ hlaSocket.addEventListener(
 	function(e) {
 		const messageData = JSON.parse(e.data);
 		const jobStatus = messageData["status"];
-		const statusDisplay = document.getElementById("status");
+		const submitStatusDisplay = document.getElementById("submit_status");
+		const jobStatusDisplay = document.getElementById("job_status");
 		if (jobStatus == "run still in progress") {
-			statusDisplay.innerHTML = (
+			jobStatusDisplay.innerHTML = (
 				"Already processing; cancel this run if you wish to " +
 				"discard the current analysis and start another."
 			);
 		} else if (jobStatus == "starting job") {
-			statusDisplay.innerHTML = "Starting analysis....";
+			submitStatusDisplay.innerHTML = "Starting analysis....";
 		} else if (jobStatus == "run cancelled") {
 			resetForm();
-			statusDisplay.innerHTML = "Analysis cancelled.";
+			submitStatusDisplay.innerHTML = "Analysis cancelled.";
 		} else if (jobStatus == "job started") {
 			resetForm();
-			statusDisplay.innerHTML = "Analyzing....";
+			jobStatusDisplay.innerHTML = "Analyzing....";
 		} else if (
 			jobStatus == "single sequence interpretation running"
 			|| jobStatus == "single sequence interpretation completed"
@@ -62,7 +63,7 @@ function submitJob() {
 	clearMessages();
 	clearDownload();
 
-	const statusDisplay = document.getElementById("status");
+	const statusDisplay = document.getElementById("submit_status");
 	statusDisplay.innerHTML = "Submitting data for analysis....";
 
 	let mismatch_tolerance = 0;
@@ -84,8 +85,8 @@ function submitJob() {
 	refreshTimer = setInterval(refreshAnalysis, intervalTime);
 }
 
-const submit = document.getElementById("submit");
-submit.addEventListener("click", submitJob);
+const submitButton = document.getElementById("submit");
+submitButton.addEventListener("click", submitJob);
 
 
 function cancelJob() {
@@ -103,12 +104,12 @@ function cancelJob() {
 	refreshTimer = setInterval(refreshAnalysis, intervalTime);
 }
 
-const submit = document.getElementById("submit");
-submit.addEventListener("click", submitJob);
+const cancelButton = document.getElementById("cancel");
+cancelButton.addEventListener("click", submitJob);
 
 
 function displayBatchAnalysis(batchAnalysisData) {
-	const statusDisplay = document.getElementById("status");
+	const statusDisplay = document.getElementById("job_status");
 	const completed = [];
 	const running = [];
 	const failed = [];
@@ -155,7 +156,7 @@ function displayBatchAnalysis(batchAnalysisData) {
 }
 
 function displaySingleSequenceAnalysis(ssAnalysisData) {
-	const statusDisplay = document.getElementById("status");
+	const statusDisplay = document.getElementById("job_status");
 	const errorsDiv = document.getElementById("error");
 	const matchingAllelePairsDiv = document.getElementById(
 		"matching_allele_pairs"
@@ -555,22 +556,24 @@ function validateForm() {
 }
 
 function clearMessages() {
-	document.getElementById("status").innerHTML="";
-	var divids = new Array("result", "error", "tech_error", "detail");
-	var headers = new Array("result_header", "error_header", "tech_error_header",
-		"detail_header");
-	for (var i=0; i<4; ++i) {
-		var div = document.getElementById(divids[i]);
+	document.getElementById("job_status").innerHTML = "";
+	document.getElementById("submit_status").innerHTML = "";
+	var divids = new Array(
+		"results",
+		"currently_running",
+		"pending",
+		"error",
+		"tech_error",
+		"matching_allele_pairs",
+		"form_errors"
+	);
+	for (const divid of divids) {
+		var div = document.getElementById(divid);
 		while (div.hasChildNodes()) {
 			div.removeChild(div.firstChild);
 		}
-		var h = document.getElementById(headers[i]);
-		h.className = "hidden";
 	}
-	var errnode = document.getElementById("form_errors");
-	while (errnode.hasChildNodes()) {
-		errnode.removeChild(errnode.firstChild);
-	}
+	document.getElementById("job").className = "hidden";
 }
 
 function showDownload(resultsFile) {

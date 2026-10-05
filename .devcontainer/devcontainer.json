@@ -13,6 +13,7 @@
 		},
 		"ghcr.io/jsburckhardt/devcontainer-features/ruff:1": {}
 	},
+	"forwardPorts": [8000],
 	"containerEnv": {
 		"WORKON_HOME": "${containerWorkspaceFolder}/.venv",
 		"PYTHONPATH": "${containerWorkspaceFolder}"
@@ -28,17 +29,6 @@
 		// 	"--frozen"
 		// ]
 	},
-	// "postCreateCommand": {
-	// 	"install ssh client": [
-	// 		"/usr/bin/apt",
-	// 		"install",
-	// 		"--no-install-recommends",
-	// 		"-y",
-	// 		"openssh-client",
-	// 		"libaio-dev",
-	// 		"unzip"
-	// 	]
-	// },
 	"postAttachCommand": {
 		"message": [
 			"/usr/bin/echo",

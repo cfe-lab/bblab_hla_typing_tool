@@ -24,11 +24,14 @@ html, body
 	height: auto;
 }
 
-h2
-{
+h1, h2, h3 {
 	color: #b58900;
 	font-family: 'Numans', sans-serif;
 	padding-top: 20px;
+}
+
+h2, h3
+{
 	border-bottom-style: solid;
 	border-bottom-width: 1px;
 	border-color: #586e75;
@@ -47,11 +50,11 @@ hr
 	border-width: 1px 0 0;
 }
 
-#main
+#main_display
 {
-	background-color: #fdf6e3;
-	color: #657b83;
-	padding-bottom: 20px;
+	width: 720px;
+	margin-left: auto;
+	margin-right: auto;
 }
 
 #tabs
@@ -62,19 +65,38 @@ hr
 	margin-bottom: 0px;
 }
 
-#main, #tabs
+#main_banner {
+	padding-left: 10px;
+	padding-right: 10px;
+}
+
+#submit_form, #tabs, #status, #job
 {
-	width: 720px;
+	width: 100%;
+	background-color: #fdf6e3;
 	height: auto;
-	margin-left: auto;
-	margin-right: auto;
 	margin-top: 0px;
 	padding-left: 10px;
 	padding-right: 10px;
 	font-family: 'Numans', sans-serif;
 }
 
-#batch_tab, #single_tab, #update_tab
+#submit_form {
+	color: #657b83;
+	padding-bottom: 20px;
+	margin-bottom: 10px;
+}
+
+#submit_status {
+	padding-top: 20px;
+}
+
+#job_status {
+	padding-top: 20px;
+	padding-bottom: 20px;
+}
+
+#batch_tab, #single_tab
 {
 	padding-left: 10px;
 	padding-right: 10px;
@@ -92,7 +114,7 @@ hr
 	border-color: #2aa198;
 }
 
-.tech_error 
+.tech_error
 {
 	border-color: #cb4b16;
 }
