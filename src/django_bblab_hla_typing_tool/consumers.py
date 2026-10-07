@@ -273,16 +273,24 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         if self.run.mode == self.run.SINGLE_SEQUENCE:
             current_interp: Interpretation = self.run.interpretations.first()
 
-            human_readable_status: str = Interpretation.STATUSES[current_interp.status]
-            self.send_json(
-                {"status": f"single sequence interpretation {human_readable_status}"}
-            )
+            if current_interp is not None:
+                human_readable_status: str = Interpretation.STATUSES[
+                    current_interp.status
+                ]
+                self.send_json(
+                    {
+                        "status": f"single sequence interpretation {human_readable_status}"
+                    }
+                )
+            else:
+                # We are trivially done.
+                self.send_json({"status": "single sequence interpretation complete"})
 
         else:  # this is a batch job
-            completed_or_running: str = "running"
+            complete_or_running: str = "running"
             if self.run.is_complete():
-                completed_or_running = "completed"
-            status: str = f"batch interpretation {completed_or_running}"
+                complete_or_running = "complete"
+            status: str = f"batch interpretation {complete_or_running}"
             self.send_json({"status": status})
 
 

@@ -18,7 +18,9 @@ hlaSocket.addEventListener(
 		const jobStatus = messageData["status"];
 		const submitStatusDisplay = document.getElementById("submit_status");
 		const jobStatusDisplay = document.getElementById("job_status");
-		if (jobStatus == "run still in progress") {
+		if (jobStatus == "no run found") {
+			enableInputs();
+		} else if (jobStatus == "run still in progress") {
 			disableInputs();
 			jobStatusDisplay.innerHTML = (
 				"Already processing; cancel this run if you wish to " +
@@ -27,6 +29,7 @@ hlaSocket.addEventListener(
 			enableCancelButton();
 		} else if (jobStatus == "starting job") {
 			disableInputs();
+			enableCancelButton();
 			submitStatusDisplay.innerHTML = "Starting analysis....";
 		} else if (jobStatus == "run cancelled") {
 			submitStatusDisplay.innerHTML = "Analysis cancelled.";
@@ -34,6 +37,7 @@ hlaSocket.addEventListener(
 			showNewAnalysisButton();
 		} else if (jobStatus == "job started") {
 			disableInputs();
+			enableCancelButton();
 			jobStatusDisplay.innerHTML = "Analyzing....";
 		} else if (
 			jobStatus == "single sequence interpretation running"
@@ -54,7 +58,6 @@ hlaSocket.addEventListener(
 				refreshTimer = setInterval(refreshAnalysis, intervalTime);
 			}
 		}
-		// Do nothing on "no run found".
 		// FIXME flesh out what happens on "failed".
 	}
 );
@@ -126,8 +129,8 @@ function disableTabs() {
 	unselectedTab.className = "tab_disabled";
 }
 
-// Enable these tabs on the first load of the page:
-enableTabs();
+// Disable these tabs on the first load of the page:
+disableTabs();
 
 /* ----
 The form inputs:
@@ -228,9 +231,11 @@ newAnalysisButton.addEventListener("click", newAnalysis);
 
 function showNewAnalysisButton() {
 	newAnalysisButton.className = "";
+	newAnalysisButton.disabled = false;
 }
 function hideNewAnalysisButton() {
 	newAnalysisButton.className = "hidden";
+	newAnalysisButton.disabled = true;
 }
 
 
@@ -255,19 +260,24 @@ function refreshBatchAnalysis(batchAnalysisData) {
 	let batchNonTrivial = false;
 	for (const interp of batchAnalysisData["interpretations"]) {
 		switch (interp["status"]) {
-			case "COMPLETED":
+			case "COMPLETE":
 				completed.push(interp);
 				batchNonTrivial = true;
+				break;
 			case "FAILED":
 				failed.push(interp);
+				break;
 			case "NO_MATCHING_STANDARDS":
 				noMatchingStandards.push(interp);
+				break;
 			case "RUNNING":
 				running.push(interp);
 				batchCompleted = false;
+				break;
 			case "PENDING":
 				pending.push(interp);
 				batchCompleted = false;
+				break;
 		}
 	}
 
@@ -301,12 +311,35 @@ function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	const matchingAllelePairsDiv = document.getElementById(
 		"matching_allele_pairs"
 	);
-	const interp = ssAnalysisData["interpretations"][0];
 
 	const batchInterpretationsDiv = document.getElementById("batch_interpretation");
 	const ssInterpretationsDiv = document.getElementById("single_sequence_interpretation");
 	batchInterpretationsDiv.className = "hidden";
 	ssInterpretationsDiv.className = "";
+
+	if (ssAnalysisData["interpretations"].length == 0) {
+		let failureModeMessage = "";
+		if (ssAnalysisData["bad_length_samples"].length > 0) {
+			failureModeMessage = "Sequence has incorrect length."
+		} else if (ssAnalysisData["samples_with_invalid_bases"].length > 0) {
+			failureModeMessage = "Sequence contains invalid bases."
+		} else if (
+			ssAnalysisData["unmatched_exon2s"].length > 0
+			|| ssAnalysisData["unmatched_exon3s"].length > 0
+		) {
+			failureModeMessage = "Could not process an unmatched exon sequence."
+		}
+		errorsDiv.appendChild(
+			buildTextElement(failureModeMessage)
+		);
+		statusDisplay.innerHTML = "Could not analyze the sequence."
+		disableCancelButton();
+		showNewAnalysisButton();
+		return;
+	}
+
+	// Having reached here, we know there's an interpretation.
+	const interp = ssAnalysisData["interpretations"][0];
 
 	let analysisStarted = true;
 	let analysisCompleted = false;
@@ -357,6 +390,9 @@ function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	} else {
 		enableCancelButton()
 		hideNewAnalysisButton();
+		if (analysisStarted) {
+			statusMessage = `Analysis in progress (last updated ${new Date(Date.now())}).`;
+		}
 	}
 	statusDisplay.innerHTML = statusMessage;
 }
@@ -392,7 +428,7 @@ function displayBatchInterpretations(
 	running,
 	pending
 ) {
-	const resultsDiv = document.getElementById("result");
+	const resultsDiv = document.getElementById("results");
 	const currentlyRunningDiv = document.getElementById("currently_running");
 	const pendingDiv = document.getElementById("pending");
 
@@ -408,7 +444,9 @@ function displayBatchInterpretations(
 				ci.mismatches,
 				ci.exon2,
 				ci.intron,
-				ci.exon3
+				ci.exon3,
+				ci.start_time,
+				ci.end_time
 			)
 		);
 	}
@@ -416,12 +454,7 @@ function displayBatchInterpretations(
 	if (running.length > 0) {
 		const runningJobElements = [];
 		for (const ri of running) {
-			runningJobElements.push(
-				buildTextElement(
-					`${ri.name} (started ${ri.start_time})`,
-					"currently_running"
-				)
-			);
+			runningJobElements.push(`${ri.name} (started ${ri.start_time})`);
 		}
 		currentlyRunningDiv.appendChild(buildList(runningJobElements));
 	}
@@ -429,9 +462,7 @@ function displayBatchInterpretations(
 	if (pending.length > 0) {
 		const pendingJobElements = [];
 		for (const pending_interp of pending) {
-			runningJobs.push(
-				buildTextElement(pending_interp.name, "pending")
-			);
+			pendingJobElements.push(pending_interp.name);
 		}
 		pendingDiv.appendChild(buildList(pendingJobElements));
 	}
@@ -449,7 +480,7 @@ function displayBatchErrors(
 	for (const unmatchedExon2 of unmatchedExon2s) {
 		errorsDiv.appendChild(
 			buildTextElement(
-				`No matching exon 3 found for ${unmatchedExon2}.`,
+				`No matching exon 3 found for ${unmatchedExon2.name}.`,
 				"unmatched_exon2"
 			)
 		);
@@ -457,7 +488,7 @@ function displayBatchErrors(
 	for (const unmatchedExon3 of unmatchedExon3s) {
 		errorsDiv.appendChild(
 			buildTextElement(
-				`No matching exon 2 found for ${unmatchedExon3}.`,
+				`No matching exon 2 found for ${unmatchedExon3.name}.`,
 				"unmatched_exon3"
 			)
 		);
@@ -507,7 +538,7 @@ function buildMatchElement(
 	let mismatch_positions_zero_indexed = [];
 	if (numMismatches > 0) {
 		let mismatchListEntries = [];
-		let mismatchIndices = mismatches.keys();
+		let mismatchIndices = Object.keys(mismatches);
 		mismatchIndices.sort();
 		for (const mismatchIdx of mismatchIndices) {
 			const currMismatch = mismatches[mismatchIdx];
@@ -516,7 +547,7 @@ function buildMatchElement(
 			);
 			mismatch_positions_zero_indexed.push(mismatchIdx - 1);
 		}
-		addList(div, mismatchListEntries);
+		div.appendChild(buildList(mismatchListEntries));
 	}
 
 	displaySeq(div, exon2, intron, exon3, mismatch_positions_zero_indexed);
@@ -686,7 +717,6 @@ function clearMessages() {
 		"currently_running",
 		"pending",
 		"error",
-		"tech_error",
 		"matching_allele_pairs",
 		"form_errors"
 	);

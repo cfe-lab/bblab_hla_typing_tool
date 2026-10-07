@@ -94,6 +94,7 @@ hr
 #job_status {
 	padding-top: 20px;
 	padding-bottom: 20px;
+	height: 3em;
 }
 
 #batch_tab, #single_tab
@@ -119,22 +120,24 @@ hr
 	color: #3e4648;
 }
 
-.result, .detail
+.result, .matching_allele_pair
 {
 	border-color: #2aa198;
+	color: #657b83;
 }
 
-.tech_error
+/* .tech_error
 {
 	border-color: #cb4b16;
-}
+} */
 
 .error
 {
 	border-color: #d33682;
 }
 
-.result, .error, .tech_error, .detail
+/* Previously this also applied to .tech_error: */
+.result, .error, .matching_allele_pair
 {
 	border-style: solid;
 	border-width: 1px;

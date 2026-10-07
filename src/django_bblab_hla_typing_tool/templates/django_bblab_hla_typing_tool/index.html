@@ -6,10 +6,6 @@
 			href='https://fonts.googleapis.com/css?family=Numans|Ubuntu+Mono:400,700'
 			rel='stylesheet' type='text/css'
 		/>
-		<!--
-		<link rel="stylesheet" type="text/css"
-			href="style.css?id=<?php echo rand(1,1000); ?>" />
-		-->
 		{% load static %}
 		<link rel="stylesheet" type="text/css" href="{% static 'hla_typing/style.css' %}" />
 		<meta name="robots" content="noindex" />  <!-- No thanks search engines! -->
@@ -35,14 +31,14 @@
 					<div id="run_options">
 						<h2>Sequence Input</h2>
 						<label>HLA Locus:</label>
-						<select id="locus">
+						<select id="locus" disabled>
 							<option value="A">A</option>
 							<option value="B">B</option>
 							<option value="C">C</option>
 						</select>
 
 						<label>HLA allele database version:</label>
-						<select id="allele_list_version">
+						<select id="allele_list_version" disabled>
 							{% for allele_list in allele_lists %}
 							<option value="{{ allele_list.pk }}">{{ allele_list.name }}</option>
 							{% endfor %}
@@ -55,48 +51,49 @@
 						<hr>
 						<p>Select your files or paste sequences in FASTA format.</p>
 
-						<input type="file" id="fasta_file" multiple />
+						<input type="file" id="fasta_file" multiple disabled/>
 						<br /><br />
-						<textarea id="fasta_text" name="fasta_text" placeholder="Paste your sequences here."></textarea>
+						<textarea id="fasta_text" name="fasta_text" placeholder="Paste your sequences here." disabled>
+						</textarea>
 					</div>
 
 					<!-- Single mode only. -->
 					<div id="single_mode">
 						<span id="input_type_choice" class="hidden">
 							<label>Sequence type:</label>
-							<select id="input_type">
+							<select id="input_type" disabled>
 								<option value="single">Single sequence</option>
 								<option value="linked">Exons 2 and 3 separately</option>
 							</select>
 						</span>
 						<br/>
 						<label>Maximum number of mismatches:</label>
-						<input type="text" id="threshold" value="0"/>
+						<input type="text" id="threshold" value="0" disabled/>
 
 						<br/><br/>
 						<hr>
 
 						<div id="single_mode_single">
 							<p>Select sequence file or paste sequence.</p>
-							<input type="file" id="fullseq_file" multiple/>
-							<input type="checkbox" id="fullseq_short" value="true" />Short
+							<input type="file" id="fullseq_file" multiple disabled />
+							<input type="checkbox" id="fullseq_short" value="true" disabled />Short
 							<br /><br />
-							<textarea id="fullseq" name="fullseq" placeholder="Paste full sequence here."></textarea>
+							<textarea id="fullseq" name="fullseq" placeholder="Paste full sequence here." disabled></textarea>
 						</div>
 
 						<div id="single_mode_linked" class="hidden">
 							<p>Select exon 2 file or paste sequence.</p>
-							<input type="file" id="exon2_file" multiple />
-							<input type="checkbox" id="exon2_short" value="true" />Short
+							<input type="file" id="exon2_file" multiple disabled />
+							<input type="checkbox" id="exon2_short" value="true" disabled />Short
 							<br /><br />
-							<textarea id="exon2" name="exon2" placeholder="Paste exon 2 here."></textarea>
+							<textarea id="exon2" name="exon2" placeholder="Paste exon 2 here." disabled></textarea>
 							<br /><br />
 							<hr>
 							<p>Select exon 3 file or paste sequence.</p>
-							<input type="file" id="exon3_file" multiple />
-							<input type="checkbox" id="exon3_short" value="true" />Short
+							<input type="file" id="exon3_file" multiple disabled />
+							<input type="checkbox" id="exon3_short" value="true" disabled />Short
 							<br /><br />
-							<textarea id="exon3" name="exon3" placeholder="Paste exon 3 here."></textarea>
+							<textarea id="exon3" name="exon3" placeholder="Paste exon 3 here." disabled></textarea>
 						</div>
 					</div>
 
@@ -105,8 +102,8 @@
 					<br />
 
 					<div id="form_errors"></div>
-					<button type="button" id="submit">Submit</button>
-					<button type="button" id="reset">Reset</button>
+					<button type="button" id="submit" disabled>Submit</button>
+					<button type="button" id="reset" disabled>Reset</button>
 
 					<div id="submit_status"></div>
 				</form>
@@ -115,12 +112,9 @@
 
 			<div id="job" class="hidden">
 				<div id="job_status"></div>
-				<button type="button" id="cancel">Cancel</button>
-				<button type="button" id="new_analysis" class="hidden">New analysis</button>
+				<button type="button" id="cancel" disabled>Cancel</button>
+				<button type="button" id="new_analysis" class="hidden" disabled>New analysis</button>
 				<a id="download" class="hidden" download="hla_results.csv">Download CSV</a>
-
-				<h2 id="tech_error_header">Technical Errors</h2>
-				<div id="tech_error"></div>
 
 				<h2 id="error_header">Errors</h2>
 				<div id="error"></div>
