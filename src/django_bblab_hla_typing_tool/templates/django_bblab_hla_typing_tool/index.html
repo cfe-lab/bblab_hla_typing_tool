@@ -78,7 +78,7 @@
 
 						<div id="single_mode_single">
 							<p>Select sequence file or paste sequence.</p>
-							<input type="file" id="fullseq_file" multiple />
+							<input type="file" id="fullseq_file" multiple/>
 							<input type="checkbox" id="fullseq_short" value="true" />Short
 							<br /><br />
 							<textarea id="fullseq" name="fullseq" placeholder="Paste full sequence here."></textarea>
@@ -104,21 +104,19 @@
 					<hr />
 					<br />
 
-					<div id="form_errors">buh buh buh</div>
+					<div id="form_errors"></div>
 					<button type="button" id="submit">Submit</button>
 					<button type="button" id="reset">Reset</button>
 
-					<div id="submit_status">qux boh futz</div>
+					<div id="submit_status"></div>
 				</form>
 			</div>
 
 
-			<!-- <div id="job" class="hidden"> -->
-			<div id="job">
-				<div id="job_status">foo bar baz</div>
+			<div id="job" class="hidden">
+				<div id="job_status"></div>
 				<button type="button" id="cancel">Cancel</button>
-
-				<br/>
+				<button type="button" id="new_analysis" class="hidden">New analysis</button>
 				<a id="download" class="hidden" download="hla_results.csv">Download CSV</a>
 
 				<h2 id="tech_error_header">Technical Errors</h2>
@@ -127,8 +125,7 @@
 				<h2 id="error_header">Errors</h2>
 				<div id="error"></div>
 
-				<!-- <div id="batch_interpretations" class="hidden"> -->
-				<div id="batch_interpretations">
+				<div id="batch_interpretation" class="hidden">
 					<h2 id="result_header">Results</h2>
 					<div id="results"></div>
 
@@ -139,8 +136,7 @@
 					<div id="pending"></div>
 				</div>
 
-				<!-- <div id="single_sequence_interpretations" class="hidden"> -->
-				<div id="single_sequence_interpretations">
+				<div id="single_sequence_interpretation" class="hidden">
 					<h2 id="matching_allele_pairs_header">Possible Matches</h2>
 					<div id="matching_allele_pairs"></div>
 				</div>

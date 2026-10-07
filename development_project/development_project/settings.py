@@ -32,6 +32,7 @@ ALLOWED_HOSTS = []
 
 INSTALLED_APPS = [
     "daphne",
+    "channels",
     "django_bblab_hla_typing_tool.apps.BblabHlaTypingToolConfig",
     "django.contrib.admin",
     "django.contrib.auth",
@@ -126,12 +127,15 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 ASGI_APPLICATION = "development_project.asgi.application"
 CHANNEL_LAYERS = {
     "default": {
-        # For prod, you'd use Redis:
-        # "BACKEND": "channels_redis.core.RedisChannelLayer",
-        # "CONFIG": {
-        #     "hosts": [("127.0.0.1", 6379)],
-        # },
-        # But this development project is just for testing and dev, so:
-        "BACKEND": "channels.layers.InMemoryChannelLayer",
+        # To spin up a server and workers, we need:
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [("127.0.0.1", 6379)],
+        },
+        # For testing and dev, we can get away with:
+        # "BACKEND": "channels.layers.InMemoryChannelLayer",
     }
 }
+
+# This is set up for a typical devcontainer:
+MEDIA_ROOT = "/workspaces/bblab_hla_typing_tool/development_project/media"

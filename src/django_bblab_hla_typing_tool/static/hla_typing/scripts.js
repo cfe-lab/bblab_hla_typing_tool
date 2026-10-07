@@ -6,7 +6,6 @@ let refreshTimer = null;
 let batchMode = false;
 let resultsBlob = null;
 let resultsURL = null;
-let runID = null;
 
 const hlaSocket = new WebSocket(
 	`ws://${window.location.host}/ws/hla/`
@@ -20,25 +19,29 @@ hlaSocket.addEventListener(
 		const submitStatusDisplay = document.getElementById("submit_status");
 		const jobStatusDisplay = document.getElementById("job_status");
 		if (jobStatus == "run still in progress") {
+			disableInputs();
 			jobStatusDisplay.innerHTML = (
 				"Already processing; cancel this run if you wish to " +
 				"discard the current analysis and start another."
 			);
+			enableCancelButton();
 		} else if (jobStatus == "starting job") {
+			disableInputs();
 			submitStatusDisplay.innerHTML = "Starting analysis....";
 		} else if (jobStatus == "run cancelled") {
-			resetForm();
 			submitStatusDisplay.innerHTML = "Analysis cancelled.";
+			disableCancelButton();
+			showNewAnalysisButton();
 		} else if (jobStatus == "job started") {
-			resetForm();
+			disableInputs();
 			jobStatusDisplay.innerHTML = "Analyzing....";
 		} else if (
 			jobStatus == "single sequence interpretation running"
-			|| jobStatus == "single sequence interpretation completed"
+			|| jobStatus == "single sequence interpretation complete"
 			|| jobStatus == "single sequence interpretation no matching standards"
 			|| jobStatus == "single sequence interpretation failed"
 			|| jobStatus == "batch interpretation running"
-			|| jobStatus == "batch interpretation completed"
+			|| jobStatus == "batch interpretation complete"
 		) {
 			refreshAnalysis();
 			if (refreshTimer) {
@@ -51,17 +54,114 @@ hlaSocket.addEventListener(
 				refreshTimer = setInterval(refreshAnalysis, intervalTime);
 			}
 		}
-		// Do nothing on "single sequence interpretation stopped",
-		// "single sequence interpretation pending", or "no run found".
+		// Do nothing on "no run found".
 		// FIXME flesh out what happens on "failed".
 	}
 );
 
+/* ----
+The tabs at the top of the page:
+---- */
+
+function switchMode(mode) {
+	const batchTab = document.getElementById("batch_tab");
+	const singleTab = document.getElementById("single_tab");
+	const batchModeSpan = document.getElementById("batch_mode");
+	const singleModeSpan = document.getElementById("single_mode");
+
+	if (mode == "batch") {
+		batchMode = true;
+		batchModeSpan.className = "";
+		singleModeSpan.className = "hidden";
+		batchTab.className = "tab_selected";
+		singleTab.className = "";
+	} else if (mode == "single") {
+		batchMode = false;
+		batchModeSpan.className = "hidden";
+		singleModeSpan.className = "";
+		batchTab.className = "";
+		singleTab.className = "tab_selected";
+	}
+}
+
+function switchBatch() {
+	switchMode("batch");
+}
+
+function switchSingle() {
+	switchMode("single");
+}
+
+const batchTab = document.getElementById("batch_tab");
+batchTab.addEventListener("click", switchBatch);
+
+const singleTab = document.getElementById("single_tab");
+singleTab.addEventListener("click", switchSingle);
+
+function enableTabs() {
+	batchTab.addEventListener("click", switchBatch);
+	singleTab.addEventListener("click", switchSingle);
+
+	var selectedTab = batchTab;
+	var unselectedTab = singleTab;
+	if (singleTab.className == "tab_selected_disabled") {
+		selectedTab = singleTab;
+		unselectedTab = batchTab;
+	}
+	selectedTab.className = "tab_selected";
+	unselectedTab.className = "";
+}
+
+function disableTabs() {
+	batchTab.removeEventListener("click", switchBatch);
+	singleTab.removeEventListener("click", switchSingle);
+
+	var selectedTab = batchTab;
+	var unselectedTab = singleTab;
+	if (singleTab.className == "tab_selected") {
+		selectedTab = singleTab;
+		unselectedTab = batchTab;
+	}
+	selectedTab.className = "tab_selected_disabled";
+	unselectedTab.className = "tab_disabled";
+}
+
+// Enable these tabs on the first load of the page:
+enableTabs();
+
+/* ----
+The form inputs:
+---- */
+
+function disableInputs() {
+	const container = document.getElementById("submit_form");
+	const inputWidgets = container.querySelectorAll("input, select, button, textarea");
+	for (const inputWidget of inputWidgets) {
+		inputWidget.disabled = true;
+	}
+	disableTabs();
+}
+
+function enableInputs() {
+	const container = document.getElementById("submit_form");
+	const inputWidgets = container.querySelectorAll("input, select, button, textarea");
+	for (const inputWidget of inputWidgets) {
+		inputWidget.disabled = false;
+	}
+	enableTabs();
+}
+
+/* ----
+The submit, cancel, and "new analysis" buttons:
+---- */
 
 function submitJob() {
 	if (!validateForm()) { return false; }
 	clearMessages();
 	clearDownload();
+
+	// Freeze the inputs so the user knows they can't tamper with anything now.
+	disableInputs();
 
 	const statusDisplay = document.getElementById("submit_status");
 	statusDisplay.innerHTML = "Submitting data for analysis....";
@@ -102,19 +202,54 @@ function cancelJob() {
 	// Set a timer to refresh results in case we don't hear back from the
 	// socket.
 	refreshTimer = setInterval(refreshAnalysis, intervalTime);
+	showNewAnalysisButton();
 }
 
 const cancelButton = document.getElementById("cancel");
-cancelButton.addEventListener("click", submitJob);
+cancelButton.addEventListener("click", cancelJob);
+
+function enableCancelButton() {
+	cancelButton.disabled = false;
+}
+function disableCancelButton() {
+	cancelButton.disabled = true;
+}
+
+function newAnalysis() {
+	clearMessages();
+	clearDownload();
+	resetForm();
+	enableInputs();
+	hideNewAnalysisButton();
+}
+
+const newAnalysisButton = document.getElementById("new_analysis");
+newAnalysisButton.addEventListener("click", newAnalysis);
+
+function showNewAnalysisButton() {
+	newAnalysisButton.className = "";
+}
+function hideNewAnalysisButton() {
+	newAnalysisButton.className = "hidden";
+}
 
 
-function displayBatchAnalysis(batchAnalysisData) {
+/* ----
+The "refresh analysis" functionality:
+---- */
+
+function refreshBatchAnalysis(batchAnalysisData) {
 	const statusDisplay = document.getElementById("job_status");
 	const completed = [];
 	const running = [];
 	const failed = [];
 	const noMatchingStandards = [];
 	const pending = [];
+
+	const batchInterpretationsDiv = document.getElementById("batch_interpretation");
+	const ssInterpretationsDiv = document.getElementById("single_sequence_interpretation");
+	batchInterpretationsDiv.className = "";
+	ssInterpretationsDiv.className = "hidden";
 
 	let batchCompleted = true;
 	let batchNonTrivial = false;
@@ -145,23 +280,33 @@ function displayBatchAnalysis(batchAnalysisData) {
 		noMatchingStandards
 	);
 
-	let statusMessage = `Analysis running (last updated ${Date.now()})....`;
+	var statusMessage = `Analysis running (last updated ${new Date(Date.now())})....`;
 	if (batchCompleted) {
 		statusMessage = "Analysis completed.";
 		if (batchNonTrivial) {
-			showDownload();
+			showDownload(batchAnalysisData["id"]);
 		}
+		disableCancelButton();
+		showNewAnalysisButton();
+	} else {
+		enableCancelButton();
+		hideNewAnalysisButton();
 	}
 	statusDisplay.innerHTML = statusMessage;
 }
 
-function displaySingleSequenceAnalysis(ssAnalysisData) {
+function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	const statusDisplay = document.getElementById("job_status");
 	const errorsDiv = document.getElementById("error");
 	const matchingAllelePairsDiv = document.getElementById(
 		"matching_allele_pairs"
 	);
-	const interp = runData["interpretations"][0];
+	const interp = ssAnalysisData["interpretations"][0];
+
+	const batchInterpretationsDiv = document.getElementById("batch_interpretation");
+	const ssInterpretationsDiv = document.getElementById("single_sequence_interpretation");
+	batchInterpretationsDiv.className = "hidden";
+	ssInterpretationsDiv.className = "";
 
 	let analysisStarted = true;
 	let analysisCompleted = false;
@@ -189,46 +334,58 @@ function displaySingleSequenceAnalysis(ssAnalysisData) {
 			matchingAllelePairsDiv.appendChild(
 				buildMatchElement(
 					match["matches"].map((x) => [x["allele_1"], x["allele_2"]]),
-					map["mismatches"],
+					match["mismatches"],
 					interp["exon2"],
 					interp["intron"],
 					interp["exon3"]
 				)
 			);
 		}
-		if (interp["status"] == "COMPLETED") {
+		if (interp["status"] == "COMPLETE") {
 			analysisCompleted = true;
 		}  // otherwise it's still running
 	}
 
-	let statusMessage = `Waiting to start (last updated ${Date.now()})....`;
+	var statusMessage = `Waiting to start (last updated ${new Date(Date.now())})....`;
 	if (analysisCompleted) {
 		statusMessage = "Analysis complete.";
-		if (interp["status"] == "COMPLETED") {
-			showDownload();
+		if (interp["status"] == "COMPLETE") {
+			showDownload(ssAnalysisData["id"]);
 		}
-	} else if (!analysisStarted) {
-		statusMessage = `Waiting to start (last updated ${Date.now()})....`;
+		disableCancelButton();
+		showNewAnalysisButton();
+	} else {
+		enableCancelButton()
+		hideNewAnalysisButton();
 	}
 	statusDisplay.innerHTML = statusMessage;
 }
 
 function refreshAnalysis() {
 	clearMessages();
-	runDataPromise = fetch("run/")  // returns a list with exactly one entry
+	const jobDiv = document.getElementById("job");
+	jobDiv.className = "";
+
+	disableInputs();
+
+	runDataPromise = fetch("runs/")  // returns a list with exactly one entry
 	runDataPromise
-		.then((response) => response.json()[0]) // get the first entry
+		.then((response) => response.json()) // get the first entry
 		.then(
-			(runData) => {
-				runID = runData["id"];
+			(runDataList) => {
+				const runData = runDataList[0];
 				if (runData["mode"] == "batch") {
-					displayBatchAnalysis(runData);
+					refreshBatchAnalysis(runData);
 				} else {
-					displaySingleSequenceAnalysis(runData);
+					refreshSingleSequenceAnalysis(runData);
 				}
 			}
 		)
 }
+
+/* ----
+Helper functions:
+---- */
 
 function displayBatchInterpretations(
 	completed,
@@ -332,7 +489,7 @@ function displayBatchErrors(
 
 function buildMatchElement(
 	allele_pairs,
-	mismatches,  // array of objects mapping index -> {index, sequence_base, standard_base}
+	mismatches,  // maps index -> {index, sequence_base, standard_base}
 	exon2,
 	intron,
 	exon3
@@ -342,11 +499,13 @@ function buildMatchElement(
 
 	const pairNames = allele_pairs.map((x) => `${x[0]} - ${x[1]}`).join("|")
 
+	const numMismatches = Object.keys(mismatches).length;
+
 	addField(div, "Classification: ", pairNames);
-	addField(div, "Mismatches: ", mismatches.length);
+	addField(div, "Mismatches: ", numMismatches);
 
 	let mismatch_positions_zero_indexed = [];
-	if (mismatches.length > 0) {
+	if (numMismatches > 0) {
 		let mismatchListEntries = [];
 		let mismatchIndices = mismatches.keys();
 		mismatchIndices.sort();
@@ -399,42 +558,6 @@ function resetForm() {
 
 const resetButton = document.getElementById("reset");
 resetButton.addEventListener("click", resetForm);
-
-
-function switchMode(mode) {
-	clearMessages();
-	var batchTab = document.getElementById("batch_tab");
-	var singleTab = document.getElementById("single_tab");
-	var batchModeSpan = document.getElementById("batch_mode");
-	var singleModeSpan = document.getElementById("single_mode");
-	var submit = document.getElementById("submit");
-
-	if (mode == "batch") {
-		batchMode = true;
-		batchModeSpan.className = "";
-		singleModeSpan.className = "hidden";
-		batchTab.className = "tab_selected";
-		singleTab.className = "";
-	} else if (mode == "single") {
-		batchMode = false;
-		batchModeSpan.className = "hidden";
-		singleModeSpan.className = "";
-		batchTab.className = "";
-		singleTab.className = "tab_selected";
-	}
-}
-
-const batchTab = document.getElementById("batch_tab");
-batchTab.addEventListener(
-	"click",
-	function () {switchMode("batch");}
-);
-
-const singleTab = document.getElementById("single_tab");
-singleTab.addEventListener(
-	"click",
-	function () {switchMode("single");}
-);
 
 
 function validateMismatches(changeEvent) {
@@ -576,8 +699,8 @@ function clearMessages() {
 	document.getElementById("job").className = "hidden";
 }
 
-function showDownload(resultsFile) {
-	const runDataPromise = fetch(`run/${runID}/get_csv`)
+function showDownload(runID) {
+	const runDataPromise = fetch(`runs/${runID}/get_csv`)
 	runDataPromise
 		.then((response) => response.json())
 		.then(
@@ -595,7 +718,7 @@ function showDownload(resultsFile) {
 				resultsURL = window.URL.createObjectURL(resultsBlob);
 
 				const downloadLink = document.getElementById("download");
-				downloadLink.setAttribute("href", resultsFile);
+				downloadLink.setAttribute("href", resultsURL);
 				downloadLink.className -= "hidden";
 			}
 		)
@@ -708,7 +831,7 @@ function buildResultElement (
 }
 
 function displaySeq(div, exon2, intron, exon3, mismatches) {
-	var letter = document.getElementById("letter").value;
+	var locus = document.getElementById("locus").value;
 
 	var seqdiv = document.createElement("div");
 	seqdiv.className = "sequence";
@@ -729,7 +852,7 @@ function displaySeq(div, exon2, intron, exon3, mismatches) {
 	var start = 0;
 	for (i in exon3_mismatches) {
 		end = exon3_mismatches[i]-exon2.length;
-		if (letter == "A") {
+		if (locus == "A") {
 			end -= intron.length;
 		}
 		pos = addSeq(exon3.slice(start, end), seqdiv, "exon3", pos);

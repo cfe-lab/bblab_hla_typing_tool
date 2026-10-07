@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, datetime
 from io import StringIO
 from typing import Generator, Literal, Optional, Self, cast
@@ -21,6 +22,10 @@ from pydantic import BaseModel, model_validator
 from .models import DbMatchingAllelePair, HLAAlleleList, Interpretation, Run
 from .utils import PairExonsResult, pair_exons
 
+logger = logging.getLogger(__name__)
+
+worker_logger = logging.getLogger("bblab_hla_worker")
+
 # A message that we want to send through the websocket from the frontend can be:
 # - start a batch job
 # - start a single-sequence job
@@ -33,7 +38,6 @@ from .utils import PairExonsResult, pair_exons
 # - acknowledged, starting job
 # - there has been a status update
 # - something has gone wrong (?)
-
 
 JOB_INSTRUCTION_TYPE = Literal["batch", "single_sequence", "cancel"]
 
@@ -292,6 +296,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
     def worker_process_run(self, event) -> None:
         params: StartRunEvent = StartRunEvent.model_validate(event)
 
+        worker_logger.info(f"Worker {self.channel_name} taking on run {params.run_id}")
         try:
             self.run: Run = Run.objects.get(pk=params.run_id)
             self.run.worker_channel_name = self.channel_name

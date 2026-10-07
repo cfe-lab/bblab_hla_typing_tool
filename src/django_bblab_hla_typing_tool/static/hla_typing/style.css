@@ -109,6 +109,16 @@ hr
 	color: #b58900;
 }
 
+.tab_selected_disabled
+{
+	color: #b5a984;
+}
+
+.tab_disabled
+{
+	color: #3e4648;
+}
+
 .result, .detail
 {
 	border-color: #2aa198;
