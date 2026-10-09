@@ -11,6 +11,7 @@ const hlaSocket = new WebSocket(
 	`ws://${window.location.host}/ws/hla/`
 );
 
+
 hlaSocket.addEventListener(
 	"message",
 	function(e) {
@@ -47,7 +48,6 @@ hlaSocket.addEventListener(
 			|| jobStatus == "batch interpretation running"
 			|| jobStatus == "batch interpretation complete"
 		) {
-			refreshAnalysis();
 			if (refreshTimer) {
 				clearInterval(refreshTimer);
 			}
@@ -57,6 +57,8 @@ hlaSocket.addEventListener(
 			) {
 				refreshTimer = setInterval(refreshAnalysis, intervalTime);
 			}
+
+			refreshAnalysis();
 		}
 		// FIXME flesh out what happens on "failed".
 	}
@@ -200,12 +202,7 @@ function cancelJob() {
 		"mismatch_tolerance": null,
 		"input_fasta": null
 	};
-
 	hlaSocket.send(JSON.stringify(jobInstructions));
-	// Set a timer to refresh results in case we don't hear back from the
-	// socket.
-	refreshTimer = setInterval(refreshAnalysis, intervalTime);
-	showNewAnalysisButton();
 }
 
 const cancelButton = document.getElementById("cancel");
@@ -243,7 +240,7 @@ function hideNewAnalysisButton() {
 The "refresh analysis" functionality:
 ---- */
 
-function refreshBatchAnalysis(batchAnalysisData) {
+async function refreshBatchAnalysis(batchAnalysisData) {
 	const statusDisplay = document.getElementById("job_status");
 	const completed = [];
 	const running = [];
@@ -294,7 +291,7 @@ function refreshBatchAnalysis(batchAnalysisData) {
 	if (batchCompleted) {
 		statusMessage = "Analysis completed.";
 		if (batchNonTrivial) {
-			showDownload(batchAnalysisData["id"]);
+			await showDownload(batchAnalysisData["id"]);
 		}
 		disableCancelButton();
 		showNewAnalysisButton();
@@ -305,7 +302,7 @@ function refreshBatchAnalysis(batchAnalysisData) {
 	statusDisplay.innerHTML = statusMessage;
 }
 
-function refreshSingleSequenceAnalysis(ssAnalysisData) {
+async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	const statusDisplay = document.getElementById("job_status");
 	const errorsDiv = document.getElementById("error");
 	const matchingAllelePairsDiv = document.getElementById(
@@ -383,7 +380,7 @@ function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	if (analysisCompleted) {
 		statusMessage = "Analysis complete.";
 		if (interp["status"] == "COMPLETE") {
-			showDownload(ssAnalysisData["id"]);
+			await showDownload(ssAnalysisData["id"]);
 		}
 		disableCancelButton();
 		showNewAnalysisButton();
@@ -397,26 +394,40 @@ function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	statusDisplay.innerHTML = statusMessage;
 }
 
-function refreshAnalysis() {
-	clearMessages();
-	const jobDiv = document.getElementById("job");
-	jobDiv.className = "";
 
-	disableInputs();
+// "State" variables to help us keep the refreshing of results sane.
+let refreshInProgress = false;
+let newProgressReported = false;
 
-	runDataPromise = fetch("runs/")  // returns a list with exactly one entry
-	runDataPromise
-		.then((response) => response.json()) // get the first entry
-		.then(
-			(runDataList) => {
-				const runData = runDataList[0];
-				if (runData["mode"] == "batch") {
-					refreshBatchAnalysis(runData);
-				} else {
-					refreshSingleSequenceAnalysis(runData);
-				}
+async function refreshAnalysis() {
+	if (refreshInProgress) {
+		newProgressReported = true;
+		return;
+	}
+
+	// Claim the "lock":
+	refreshInProgress = true;
+
+	try {
+		disableInputs();
+		const jobDiv = document.getElementById("job");
+		jobDiv.className = "";
+
+		do {
+			newProgressReported = false;
+			response = await fetch("runs/");  // returns a list with exactly one entry
+			runDataList = await response.json();
+			const runData = runDataList[0];
+			clearMessages(hideJobsDisplay = false);
+			if (runData["mode"] == "batch") {
+				await refreshBatchAnalysis(runData);
+			} else {
+				await refreshSingleSequenceAnalysis(runData);
 			}
-		)
+		} while (newProgressReported);
+	} finally {
+		refreshInProgress = false;
+	}
 }
 
 /* ----
@@ -709,7 +720,7 @@ function validateForm() {
 	return true;
 }
 
-function clearMessages() {
+function clearMessages(hideJobsDisplay = true) {
 	document.getElementById("job_status").innerHTML = "";
 	document.getElementById("submit_status").innerHTML = "";
 	var divids = new Array(
@@ -726,32 +737,52 @@ function clearMessages() {
 			div.removeChild(div.firstChild);
 		}
 	}
-	document.getElementById("job").className = "hidden";
+	if (hideJobsDisplay) {
+		document.getElementById("job").className = "hidden";
+	}
 }
 
-function showDownload(runID) {
-	const runDataPromise = fetch(`runs/${runID}/get_csv`)
-	runDataPromise
-		.then((response) => response.json())
-		.then(
-			(resultJson) => {
-				if (!resultJson["completed"]) {
-					return;
-				}
+async function showDownload(runID) {
+	const getCSVResponse = await fetch(`runs/${runID}/get_csv`);
+	const resultJson = await getCSVResponse.json();
 
-				// Having reached here, we know the job was complete and we
-				// have CSV data to work with.
-				resultsBlob = new Blob(
-					[resultJson["output_csv"]],
-					{type: "text/csv"}
-				);
-				resultsURL = window.URL.createObjectURL(resultsBlob);
+	if (!resultJson["completed"]) {
+		return;
+	}
 
-				const downloadLink = document.getElementById("download");
-				downloadLink.setAttribute("href", resultsURL);
-				downloadLink.className -= "hidden";
-			}
-		)
+	// Having reached here, we know the job was complete and we
+	// have CSV data to work with.
+	resultsBlob = new Blob(
+		[resultJson["output_csv"]],
+		{type: "text/csv"}
+	);
+	resultsURL = window.URL.createObjectURL(resultsBlob);
+
+	const downloadLink = document.getElementById("download");
+	downloadLink.setAttribute("href", resultsURL);
+	downloadLink.className -= "hidden";
+
+	// runDataPromise
+	// 	.then((response) => response.json())
+	// 	.then(
+	// 		(resultJson) => {
+	// 			if (!resultJson["completed"]) {
+	// 				return;
+	// 			}
+
+	// 			// Having reached here, we know the job was complete and we
+	// 			// have CSV data to work with.
+	// 			resultsBlob = new Blob(
+	// 				[resultJson["output_csv"]],
+	// 				{type: "text/csv"}
+	// 			);
+	// 			resultsURL = window.URL.createObjectURL(resultsBlob);
+
+	// 			const downloadLink = document.getElementById("download");
+	// 			downloadLink.setAttribute("href", resultsURL);
+	// 			downloadLink.className -= "hidden";
+	// 		}
+	// 	)
 }
 
 function clearDownload() {

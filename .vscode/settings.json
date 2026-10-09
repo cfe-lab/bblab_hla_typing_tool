@@ -43,5 +43,6 @@
         "**/__pycache__": false,
         "**/output": false
     },
-    "testing.gutterEnabled": true
+    "testing.gutterEnabled": true,
+    "remote.localPortHost": "allInterfaces"
 }
