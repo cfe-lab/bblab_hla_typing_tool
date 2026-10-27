@@ -25,7 +25,7 @@ SECRET_KEY = "django-insecure-p6ipa)o5%o+^k(!js)38tv^=v=)===h($*k&^*4nkg6b4noosb
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ["192.168.68.18"]
+ALLOWED_HOSTS = []
 
 
 # Application definition
@@ -127,13 +127,13 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 ASGI_APPLICATION = "development_project.asgi.application"
 CHANNEL_LAYERS = {
     "default": {
-        # To spin up a server and workers, we need:
+        # For some testing and dev, we could get away with:
+        # "BACKEND": "channels.layers.InMemoryChannelLayer",
+        # but to spin up a server and workers for all testing, we need:
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [("127.0.0.1", 6379)],
+            "hosts": [("redis", 6379)],
         },
-        # For testing and dev, we can get away with:
-        # "BACKEND": "channels.layers.InMemoryChannelLayer",
     }
 }
 

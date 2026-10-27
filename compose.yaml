@@ -1,0 +1,28 @@
+services:
+  devcontainer:
+    image: bblab_hla_typing_tool_devcontainer:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - .:/workspaces/bblab_hla_typing_tool
+    expose:
+      - 8000
+    ports:
+      - 8000:8000
+    # Overrides default command so things don't shut down after the process ends.
+    command: /bin/sh -c "while sleep 1000; do :; done"
+
+  redis:
+    image: redis:${REDIS_IMAGE_TAG:-6-alpine}
+    restart: always
+    expose:
+      - 6379
+    command: redis-server
+    volumes:
+      - type: volume
+        source: redis-data
+        target: "/data"
+
+volumes:
+  redis-data:

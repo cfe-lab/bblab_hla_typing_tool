@@ -1,0 +1,8 @@
+.devcontainer
+.venv
+.vscode
+.pytest_cache
+bblab_original
+.github
+**/__pycache__
+dist

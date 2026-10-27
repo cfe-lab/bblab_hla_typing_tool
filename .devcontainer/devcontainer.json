@@ -1,20 +1,20 @@
 // For format details, see https://aka.ms/devcontainer.json. For config options, see the
 // README at: https://github.com/devcontainers/templates/tree/main/src/ubuntu
 {
-	"image": "python:3.13.3-bookworm",
+	"dockerComposeFile": "../compose.yaml",
+	"service": "devcontainer",
+	"workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
 	"features": {
 		"ghcr.io/devcontainers/features/git:1": {},
-		"ghcr.io/va-h/devcontainers-features/uv:1": {},
 		"ghcr.io/jsburckhardt/devcontainer-features/ruff:1": {},
-		"ghcr.io/devcontainers/features/docker-in-docker:4": {},
 		"ghcr.io/devcontainers-extra/features/apt-packages:1": {
 			"clean_ppas": true,
 			"preserve_apt_list": true,
-			"packages": "redis,htop,curl,dnsutils,wget,iputils-ping",
+			"packages": "htop,dnsutils,wget,iputils-ping",
 			"ppas": ""
 		}
 	},
-	"forwardPorts": [8000],
+	// "forwardPorts": [8000],
 	"containerEnv": {
 		"WORKON_HOME": "${containerWorkspaceFolder}/.venv",
 		"PYTHONPATH": "${containerWorkspaceFolder}"
