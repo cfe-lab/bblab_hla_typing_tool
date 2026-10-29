@@ -2,7 +2,7 @@
 // README at: https://github.com/devcontainers/templates/tree/main/src/ubuntu
 {
 	"dockerComposeFile": "../compose.yaml",
-	"service": "devcontainer",
+	"service": "webserver",
 	"workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
 	"features": {
 		"ghcr.io/devcontainers/features/git:1": {},
@@ -10,11 +10,10 @@
 		"ghcr.io/devcontainers-extra/features/apt-packages:1": {
 			"clean_ppas": true,
 			"preserve_apt_list": true,
-			"packages": "htop,dnsutils,wget,iputils-ping",
+			"packages": "redis,htop,curl,dnsutils,wget,iputils-ping",
 			"ppas": ""
 		}
 	},
-	// "forwardPorts": [8000],
 	"containerEnv": {
 		"WORKON_HOME": "${containerWorkspaceFolder}/.venv",
 		"PYTHONPATH": "${containerWorkspaceFolder}"

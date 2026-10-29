@@ -1,6 +1,6 @@
 services:
-  devcontainer:
-    image: bblab_hla_typing_tool_devcontainer:latest
+  webserver:
+    image: bblab_hla_typing_tool:${HLA_TOOL_IMAGE_TAG:latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -10,19 +10,43 @@ services:
       - 8000
     ports:
       - 8000:8000
-    # Overrides default command so things don't shut down after the process ends.
-    command: /bin/sh -c "while sleep 1000; do :; done"
+    working_dir: /workspaces/bblab_hla_typing_tool/development_project
+    command: ["uv", "run", "manage.py", "runserver", "0.0.0.0:8000"]
+
+  worker:
+    image: bblab_hla_typing_tool:${HLA_TOOL_IMAGE_TAG:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - .:/workspaces/bblab_hla_typing_tool
+    expose:
+      - 8000
+    ports:
+      - 8000:8000
+    working_dir: /workspaces/bblab_hla_typing_tool/development_project
+    command: ["uv", "run", "manage.py", "runworker", "hla_typing"]
 
   redis:
     image: redis:${REDIS_IMAGE_TAG:-6-alpine}
-    restart: always
+    restart: unless-stopped
     expose:
       - 6379
     command: redis-server
     volumes:
-      - type: volume
-        source: redis-data
-        target: "/data"
+      - ${REDIS_DATA_DIR:/srv/bblab_site/redis}:/data
 
-volumes:
-  redis-data:
+  db:
+    image: mariadb:11.6
+    restart: unless-stopped
+    labels:
+      - traefik.enable=false
+    environment:
+      - MYSQL_DATABASE=${BBLAB_DB_NAME?no db set}
+      - MYSQL_USER=${BBLAB_DB_USER?no db user set}
+      - MYSQL_ROOT_PASSWORD=${BBLAB_DB_ROOT_PASSWORD:?no root password set}
+      - MYSQL_PASSWORD=${BBLAB_DB_PASSWORD:?no password set}
+      - MYSQL_INITDB_SKIP_TZINFO=1
+    volumes:
+      - ${MYSQL_DATA_DIR:/srv/bblab_site/mysql}:/var/lib/mysql
+      - ${MYSQL_INITIALIZATION_DIR:/srv/bblab_site/db_dump}:/docker-entrypoint-initdb.d

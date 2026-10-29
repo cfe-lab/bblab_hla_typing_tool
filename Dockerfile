@@ -1,4 +1,4 @@
-FROM "python:3.13.3-bookworm"
+FROM python:3.13.3-bookworm
 
 EXPOSE 8000
 
@@ -7,7 +7,12 @@ RUN apt install -y curl
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 ENV PATH="/root/.local/bin:$PATH"
 
-COPY . /workspaces/bblab_hla_typing_tool
+COPY development_project /workspaces/bblab_hla_typing_tool/development_project
+COPY src /workspaces/bblab_hla_typing_tool/src
+COPY README.md /workspaces/bblab_hla_typing_tool
+# This is just for the dynamic versioning:
+COPY .git /workspaces/bblab_hla_typing_tool/.git
+COPY pyproject.toml uv.lock /workspaces/bblab_hla_typing_tool/
 
 WORKDIR /workspaces/bblab_hla_typing_tool
 
