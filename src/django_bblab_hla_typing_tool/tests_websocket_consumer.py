@@ -316,6 +316,18 @@ async def test_connect_cancelled_run(
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
+async def test_connect_single_sequence_run_with_no_interpretation(
+    websocket_comm: WebsocketCommunicator,
+    single_sequence_run: Run,  # run with no interpretation
+):
+    async with _connect_to_websocket(
+        websocket_comm, "single sequence interpretation complete"
+    ):
+        pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
     "status, start_time_exists, end_time_exists, expected_reply_status",
     [
@@ -405,7 +417,7 @@ async def test_connect_single_sequence_statuses(
             Interpretation.COMPLETE,
             True,
             True,
-            "batch interpretation completed",
+            "batch interpretation complete",
             id="completed",
         ),
     ],

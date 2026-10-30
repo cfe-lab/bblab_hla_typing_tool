@@ -29,6 +29,7 @@ dependencies = [
     "django>=5.2.4",
     "djangorestframework>=3.16.1",
     "hla-algorithm",
+    "mysqlclient>=2.3.0",
 ]
 
 [dependency-groups]
@@ -83,14 +84,14 @@ package = true
 hla-algorithm = { git = "https://github.com/cfe-lab/hla_algorithm", tag = "v1.1.0" }
 
 [tool.pytest.ini_options]
-pythonpath = ["development_project"]
+pythonpath = ["basic_project"]
 minversion = "6.0"
 # addopts = "-ra -n 4 --cov --cov-report term --cov-report xml --strict-markers -m 'not slow'"
 # markers = [
 #   "integration: Run integration tests",
 #   "slow: Run integration tests that take a really long time",
 # ]
-DJANGO_SETTINGS_MODULE = "development_project.settings"
+DJANGO_SETTINGS_MODULE = "basic_project.settings_test"
 python_files = ["tests.py", "*_test.py", "tests_*.py"]
 testpaths = ["src/django_bblab_hla_typing_tool"]
 

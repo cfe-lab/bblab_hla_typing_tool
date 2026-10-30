@@ -304,7 +304,8 @@ async function refreshBatchAnalysis(batchAnalysisData) {
 
 async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	const statusDisplay = document.getElementById("job_status");
-	const errorsDiv = document.getElementById("error");
+	const errorsDiv = document.getElementById("errors");
+	const errorsEntriesDiv = document.getElementById("error_entries");
 	const matchingAllelePairsDiv = document.getElementById(
 		"matching_allele_pairs"
 	);
@@ -314,6 +315,7 @@ async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	batchInterpretationsDiv.className = "hidden";
 	ssInterpretationsDiv.className = "";
 
+	let errorOccurred = false;
 	if (ssAnalysisData["interpretations"].length == 0) {
 		let failureModeMessage = "";
 		if (ssAnalysisData["bad_length_samples"].length > 0) {
@@ -326,9 +328,10 @@ async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 		) {
 			failureModeMessage = "Could not process an unmatched exon sequence."
 		}
-		errorsDiv.appendChild(
+		errorsEntriesDiv.appendChild(
 			buildTextElement(failureModeMessage)
 		);
+		errorOccurred = true;
 		statusDisplay.innerHTML = "Could not analyze the sequence."
 		disableCancelButton();
 		showNewAnalysisButton();
@@ -341,11 +344,12 @@ async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	let analysisStarted = true;
 	let analysisCompleted = false;
 	if (interp["status"] == "FAILED") {
-		errorsDiv.appendChild(
+		errorsEntriesDiv.appendChild(
 			buildTextElement(
 				"Error: could not analyze sequence."
 			)
 		);
+		errorOccurred = true;
 		analysisCompleted = true;
 	} else if (interp["status"] == "NO_MATCHING_STANDARDS") {
 		matchingAllelePairsDiv.appendChild(
@@ -374,6 +378,12 @@ async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 		if (interp["status"] == "COMPLETE") {
 			analysisCompleted = true;
 		}  // otherwise it's still running
+	}
+
+	if (errorOccurred) {
+		errorsDiv.className = "";
+	} else {
+		errorsDiv.className = "hidden";
 	}
 
 	var statusMessage = `Waiting to start (last updated ${new Date(Date.now())})....`;
@@ -439,9 +449,11 @@ function displayBatchInterpretations(
 	running,
 	pending
 ) {
-	const resultsDiv = document.getElementById("results");
+	const resultsDiv = document.getElementById("result_entries");
 	const currentlyRunningDiv = document.getElementById("currently_running");
+	const currentlyRunningEntriesDiv = document.getElementById("currently_running_entries");
 	const pendingDiv = document.getElementById("pending");
+	const pendingEntriesDiv = document.getElementById("pending_entries");
 
 	for (const ci of completed) {
 		resultsDiv.appendChild(
@@ -463,19 +475,25 @@ function displayBatchInterpretations(
 	}
 
 	if (running.length > 0) {
+		currentlyRunningDiv.className = "";
 		const runningJobElements = [];
 		for (const ri of running) {
 			runningJobElements.push(`${ri.name} (started ${ri.start_time})`);
 		}
-		currentlyRunningDiv.appendChild(buildList(runningJobElements));
+		currentlyRunningEntriesDiv.appendChild(buildList(runningJobElements));
+	} else {
+		currentlyRunningDiv.className = "hidden";
 	}
 
 	if (pending.length > 0) {
+		pendingDiv.className = "";
 		const pendingJobElements = [];
 		for (const pending_interp of pending) {
 			pendingJobElements.push(pending_interp.name);
 		}
-		pendingDiv.appendChild(buildList(pendingJobElements));
+		pendingEntriesDiv.appendChild(buildList(pendingJobElements));
+	} else {
+		pendingDiv.className = "hidden";
 	}
 }
 
@@ -486,23 +504,27 @@ function displayBatchErrors(
 	samplesWithInvalidBases,
 	noMatchingStandards
 ) {
-	const errorsDiv = document.getElementById("error");
+	const errorsDiv = document.getElementById("errors");
+	const errorsEntriesDiv = document.getElementById("error_entries");
 
+	let errorOccurred = false;
 	for (const unmatchedExon2 of unmatchedExon2s) {
-		errorsDiv.appendChild(
+		errorsEntriesDiv.appendChild(
 			buildTextElement(
 				`No matching exon 3 found for ${unmatchedExon2.name}.`,
 				"unmatched_exon2"
 			)
 		);
+		errorOccurred = true;
 	}
 	for (const unmatchedExon3 of unmatchedExon3s) {
-		errorsDiv.appendChild(
+		errorsEntriesDiv.appendChild(
 			buildTextElement(
 				`No matching exon 2 found for ${unmatchedExon3.name}.`,
 				"unmatched_exon3"
 			)
 		);
+		errorOccurred = true;
 	}
 	for (const bls of badLengthSamples) {
 		const blsMessage = (
@@ -510,13 +532,15 @@ function displayBatchErrors(
 			`(${bls.sequence_length} bp).  Check that the ` +
 			"correct locus is selected for interpretation."
 		);
-		errorsDiv.appendChild(buildTextElement(blsMessage, "bad_length"));
+		errorsEntriesDiv.appendChild(buildTextElement(blsMessage, "bad_length"));
+		errorOccurred = true;
 	}
 	for (const ib of samplesWithInvalidBases) {
 		const ibMessage = (
 			`Sequence ${ib.name} has invalid characters.`
 		);
-		errorsDiv.appendChild(buildTextElement(ibMessage, "invalid_bases"));
+		errorsEntriesDiv.appendChild(buildTextElement(ibMessage, "invalid_bases"));
+		errorOccurred = true;
 	}
 	for (const nmsi of noMatchingStandards) {
 		const nmsMessage = (
@@ -525,7 +549,14 @@ function displayBatchErrors(
 			+ "orientation, and/or increase number of "
 			+ "mismatches."
 		);
-		errorsDiv.appendChild(buildTextElement(nmsMessage, "no_matching_standards"));
+		errorsEntriesDiv.appendChild(buildTextElement(nmsMessage, "no_matching_standards"));
+		errorOccurred = true;
+	}
+
+	if (errorOccurred) {
+		errorsDiv.className = "";
+	} else {
+		errorsDiv.className = "hidden";
 	}
 }
 
@@ -724,10 +755,10 @@ function clearMessages(hideJobsDisplay = true) {
 	document.getElementById("job_status").innerHTML = "";
 	document.getElementById("submit_status").innerHTML = "";
 	var divids = new Array(
-		"results",
-		"currently_running",
-		"pending",
-		"error",
+		"result_entries",
+		"currently_running_entries",
+		"pending_entries",
+		"error_entries",
 		"matching_allele_pairs",
 		"form_errors"
 	);
@@ -760,29 +791,7 @@ async function showDownload(runID) {
 
 	const downloadLink = document.getElementById("download");
 	downloadLink.setAttribute("href", resultsURL);
-	downloadLink.className -= "hidden";
-
-	// runDataPromise
-	// 	.then((response) => response.json())
-	// 	.then(
-	// 		(resultJson) => {
-	// 			if (!resultJson["completed"]) {
-	// 				return;
-	// 			}
-
-	// 			// Having reached here, we know the job was complete and we
-	// 			// have CSV data to work with.
-	// 			resultsBlob = new Blob(
-	// 				[resultJson["output_csv"]],
-	// 				{type: "text/csv"}
-	// 			);
-	// 			resultsURL = window.URL.createObjectURL(resultsBlob);
-
-	// 			const downloadLink = document.getElementById("download");
-	// 			downloadLink.setAttribute("href", resultsURL);
-	// 			downloadLink.className -= "hidden";
-	// 		}
-	// 	)
+	downloadLink.className = "";
 }
 
 function clearDownload() {

@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -52,7 +53,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
-ROOT_URLCONF = "development_project.urls"
+ROOT_URLCONF = "basic_project.urls"
 
 TEMPLATES = [
     {
@@ -69,7 +70,7 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = "development_project.wsgi.application"
+WSGI_APPLICATION = "basic_project.wsgi.application"
 
 
 # Database
@@ -77,8 +78,12 @@ WSGI_APPLICATION = "development_project.wsgi.application"
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "ENGINE": "django.db.backends.mysql",
+        "NAME": os.environ["BBLAB_DB_NAME"],
+        "USER": os.environ["BBLAB_DB_USER"],
+        "PASSWORD": os.environ["BBLAB_DB_PASSWORD"],
+        "HOST": os.environ["BBLAB_DB_HOST"],
+        "PORT": "",
     }
 }
 
@@ -124,12 +129,12 @@ STATIC_URL = "static/"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-ASGI_APPLICATION = "development_project.asgi.application"
+ASGI_APPLICATION = "basic_project.asgi.application"
 CHANNEL_LAYERS = {
     "default": {
         # For some testing and dev, we could get away with:
         # "BACKEND": "channels.layers.InMemoryChannelLayer",
-        # but to spin up a server and workers for all testing, we need:
+        # but to spin up a server or a worker for full testing, we need:
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
             "hosts": [("redis", 6379)],
@@ -137,5 +142,5 @@ CHANNEL_LAYERS = {
     }
 }
 
-# This is set up for a typical devcontainer:
-MEDIA_ROOT = "/workspaces/bblab_hla_typing_tool/development_project/media"
+# For a testing environment:
+MEDIA_ROOT = "/srv/basic_project/media"

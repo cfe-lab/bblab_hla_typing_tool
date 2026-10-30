@@ -3,11 +3,11 @@ FROM python:3.13.3-bookworm
 EXPOSE 8000
 
 RUN apt update
-RUN apt install -y curl
+RUN apt install -y curl default-libmysqlclient-dev
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 ENV PATH="/root/.local/bin:$PATH"
 
-COPY development_project /workspaces/bblab_hla_typing_tool/development_project
+COPY basic_project /workspaces/bblab_hla_typing_tool/basic_project
 COPY src /workspaces/bblab_hla_typing_tool/src
 COPY README.md /workspaces/bblab_hla_typing_tool
 # This is just for the dynamic versioning:

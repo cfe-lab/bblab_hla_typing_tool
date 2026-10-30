@@ -1,31 +1,41 @@
 services:
   webserver:
-    image: bblab_hla_typing_tool:${HLA_TOOL_IMAGE_TAG:latest}
+    image: bblab_hla_typing_tool:${HLA_TOOL_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: Dockerfile
     volumes:
       - .:/workspaces/bblab_hla_typing_tool
+      - ${BBLAB_MEDIA_ROOT:-/srv/bblab_site/media}:/srv/basic_project/media
     expose:
       - 8000
     ports:
       - 8000:8000
-    working_dir: /workspaces/bblab_hla_typing_tool/development_project
+    environment:
+      BBLAB_DB_NAME: ${BBLAB_DB_NAME?no db set}
+      BBLAB_DB_USER: ${BBLAB_DB_USER?no db user set}
+      BBLAB_DB_HOST: ${BBLAB_DB_HOST?no db host set}
+      BBLAB_DB_ROOT_PASSWORD: ${BBLAB_DB_ROOT_PASSWORD:?no root password set}
+      BBLAB_DB_PASSWORD: ${BBLAB_DB_PASSWORD:?no password set}
+    working_dir: /workspaces/bblab_hla_typing_tool/basic_project
     command: ["uv", "run", "manage.py", "runserver", "0.0.0.0:8000"]
 
   worker:
-    image: bblab_hla_typing_tool:${HLA_TOOL_IMAGE_TAG:latest}
+    image: bblab_hla_typing_tool:${HLA_TOOL_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: Dockerfile
     volumes:
       - .:/workspaces/bblab_hla_typing_tool
-    expose:
-      - 8000
-    ports:
-      - 8000:8000
-    working_dir: /workspaces/bblab_hla_typing_tool/development_project
-    command: ["uv", "run", "manage.py", "runworker", "hla_typing"]
+      - ${BBLAB_MEDIA_ROOT:-/srv/bblab_site/media}:/srv/basic_project/media
+    environment:
+      BBLAB_DB_NAME: ${BBLAB_DB_NAME?no db set}
+      BBLAB_DB_USER: ${BBLAB_DB_USER?no db user set}
+      BBLAB_DB_HOST: ${BBLAB_DB_HOST?no db host set}
+      BBLAB_DB_ROOT_PASSWORD: ${BBLAB_DB_ROOT_PASSWORD:?no root password set}
+      BBLAB_DB_PASSWORD: ${BBLAB_DB_PASSWORD:?no password set}
+    working_dir: /workspaces/bblab_hla_typing_tool/basic_project
+    command: ["uv", "run", "manage.py", "runworker", "hla_worker"]
 
   redis:
     image: redis:${REDIS_IMAGE_TAG:-6-alpine}
@@ -34,7 +44,7 @@ services:
       - 6379
     command: redis-server
     volumes:
-      - ${REDIS_DATA_DIR:/srv/bblab_site/redis}:/data
+      - ${REDIS_DATA_DIR:-/srv/bblab_site/redis}:/data
 
   db:
     image: mariadb:11.6
@@ -48,5 +58,5 @@ services:
       - MYSQL_PASSWORD=${BBLAB_DB_PASSWORD:?no password set}
       - MYSQL_INITDB_SKIP_TZINFO=1
     volumes:
-      - ${MYSQL_DATA_DIR:/srv/bblab_site/mysql}:/var/lib/mysql
-      - ${MYSQL_INITIALIZATION_DIR:/srv/bblab_site/db_dump}:/docker-entrypoint-initdb.d
+      - ${MYSQL_DATA_DIR:-/srv/bblab_site/mysql}:/var/lib/mysql
+      - ${MYSQL_INITIALIZATION_DIR:-/srv/bblab_site/db_dump}:/docker-entrypoint-initdb.d

@@ -116,18 +116,26 @@
 				<button type="button" id="new_analysis" class="hidden" disabled>New analysis</button>
 				<a id="download" class="hidden" download="hla_results.csv">Download CSV</a>
 
-				<h2 id="error_header">Errors</h2>
-				<div id="error"></div>
+				<div id="errors" class="hidden">
+					<h2>Errors</h2>
+					<div id="error_entries"></div>
+				</div>
 
 				<div id="batch_interpretation" class="hidden">
-					<h2 id="result_header">Results</h2>
-					<div id="results"></div>
+					<div id="results">
+						<h2>Results</h2>
+						<div id="result_entries"></div>
+					</div>
 
-					<h3 id="currently_running_header">Currently running</h3>
-					<div id="currently_running"></div>
+					<div id="currently_running">
+						<h3>Currently running</h3>
+						<div id="currently_running_entries"></div>
+					</div>
 
-					<h3 id="pending_header">Pending</h3>
-					<div id="pending"></div>
+					<div id="pending">
+						<h3>Pending</h3>
+						<div id="pending_entries"></div>
+					</div>
 				</div>
 
 				<div id="single_sequence_interpretation" class="hidden">

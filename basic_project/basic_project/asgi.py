@@ -15,7 +15,7 @@ from channels.routing import ChannelNameRouter, ProtocolTypeRouter, URLRouter
 from channels.security.websocket import AllowedHostsOriginValidator
 from django.core.asgi import get_asgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "development_project.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "basic_project.settings")
 # As per the tutorial:
 # https://channels.readthedocs.io/en/latest/tutorial/part_2.html
 # we initialize the Django ASGI application early to ensure the AppRegistry
