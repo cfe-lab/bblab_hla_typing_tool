@@ -35,6 +35,7 @@ services:
       BBLAB_DB_ROOT_PASSWORD: ${BBLAB_DB_ROOT_PASSWORD:?no root password set}
       BBLAB_DB_PASSWORD: ${BBLAB_DB_PASSWORD:?no password set}
     working_dir: /workspaces/bblab_hla_typing_tool/basic_project
+    # command: ["uv", "run", "manage.py", "runworker", "-v", "3", "hla_worker"]
     command: ["uv", "run", "manage.py", "runworker", "hla_worker"]
 
   redis:

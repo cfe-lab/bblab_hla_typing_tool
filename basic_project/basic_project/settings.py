@@ -144,3 +144,30 @@ CHANNEL_LAYERS = {
 
 # For a testing environment:
 MEDIA_ROOT = "/srv/basic_project/media"
+
+
+# Special logging for the worker:
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "bblab_hla_worker": {
+            "format": "[{levelname} {asctime}] {message}",
+            "style": "{",
+        }
+    },
+    "handlers": {
+        "worker_console": {
+            "level": "DEBUG" if DEBUG else "INFO",
+            "class": "logging.StreamHandler",
+            "formatter": "bblab_hla_worker",
+        }
+    },
+    "loggers": {
+        "bblab_hla_worker": {
+            "handlers": ["worker_console"],
+            "level": "DEBUG",
+            "propagate": False,
+        }
+    },
+}

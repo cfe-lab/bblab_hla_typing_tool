@@ -11,6 +11,17 @@ const hlaSocket = new WebSocket(
 	`ws://${window.location.host}/ws/hla/`
 );
 
+// Suggested by Google AI (ew):
+hlaSocket.addEventListener(
+	"close",
+	function(event) {
+	    console.log(`Connection closed. Code: ${event.code}, Reason: ${event.reason}`);
+		// Common Codes:
+		// 1006 = Abnormal closure (Handshake failed or Python crashed)
+		// 4000+ = App-specific custom closures
+	}
+)
+
 
 hlaSocket.addEventListener(
 	"message",
@@ -216,6 +227,9 @@ function disableCancelButton() {
 }
 
 function newAnalysis() {
+	if (refreshTimer) {
+		clearInterval(refreshTimer);
+	}
 	clearMessages();
 	clearDownload();
 	resetForm();

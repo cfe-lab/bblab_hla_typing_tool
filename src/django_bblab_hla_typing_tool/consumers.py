@@ -333,10 +333,16 @@ class HLAToolWorkerConsumer(SyncConsumer):
             keep_processing: bool = True
             for interp in self.run.interpretations.order_by("index"):
                 if not keep_processing:
+                    worker_logger.info(
+                        f"Run {params.run_id} cancelled; marking interpretation {interp.pk} as stopped."
+                    )
                     interp.status = Interpretation.STOPPED
                     interp.save()
                     continue
 
+                worker_logger.debug(
+                    f"Run {params.run_id}: starting interpretation {interp.pk}."
+                )
                 interp = self.perform_interpretation(interp)
                 # This object will have been updated by perform_interpretation,
                 # so no need to refresh it from DB before this:
@@ -360,6 +366,10 @@ class HLAToolWorkerConsumer(SyncConsumer):
                             "index": interp.index,
                         },
                     )
+
+                worker_logger.info(
+                    f"Run {params.run_id}: interpretation {interp.pk} complete with status {interp.status}."
+                )
                 # Note that there is a third possible result, which is that
                 # the interpretation was stopped; this will be dealt with by
                 # the next lines.
@@ -373,6 +383,9 @@ class HLAToolWorkerConsumer(SyncConsumer):
         ):
             # The run and/or session is gone, so we just reset and go back to
             # waiting for instructions.
+            worker_logger.info(
+                f"Run {params.run_id} has disappeared; processing stopped and returning to ready state."
+            )
             self.run = None
             async_to_sync(self.channel_layer.group_send)(
                 self.controllers_group_name,
@@ -423,6 +436,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
         )
 
         for match_details in alg_stepper:
+            worker_logger.debug(f"Interpretation {interpretation.pk}: match found.")
             with transaction.atomic():
                 try:
                     interpretation.refresh_from_db()
