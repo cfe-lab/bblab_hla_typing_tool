@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -26,7 +27,7 @@ SECRET_KEY = "django-insecure-p6ipa)o5%o+^k(!js)38tv^=v=)===h($*k&^*4nkg6b4noosb
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = json.loads(os.environ.get("BBLAB_ALLOWED_HOSTS", "[]"))
 
 
 # Application definition
@@ -34,6 +35,7 @@ ALLOWED_HOSTS = []
 INSTALLED_APPS = [
     "daphne",
     "channels",
+    "rest_framework",
     "django_bblab_hla_typing_tool.apps.BblabHlaTypingToolConfig",
     "django.contrib.admin",
     "django.contrib.auth",
@@ -79,10 +81,10 @@ WSGI_APPLICATION = "basic_project.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.mysql",
-        "NAME": os.environ["BBLAB_DB_NAME"],
-        "USER": os.environ["BBLAB_DB_USER"],
-        "PASSWORD": os.environ["BBLAB_DB_PASSWORD"],
-        "HOST": os.environ["BBLAB_DB_HOST"],
+        "NAME": os.environ.get("BBLAB_DB_NAME", "bblab_django"),
+        "USER": os.environ.get("BBLAB_DB_USER", "django_user"),
+        "PASSWORD": os.environ.get("BBLAB_DB_PASSWORD"),
+        "HOST": os.environ.get("BBLAB_DB_HOST", "db"),
         "PORT": "",
     }
 }

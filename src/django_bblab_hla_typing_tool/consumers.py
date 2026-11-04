@@ -204,15 +204,18 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                 # This populates self.run.
                 self.create_run(received)
 
-            # Kick off the job:
-            self.send_json({"status": "starting job"})
-            async_to_sync(self.channel_layer.send)(
-                "hla_worker",
-                {
-                    "type": "worker_process_run",
-                    "run_id": self.run.id,
-                },
-            )
+            # If the run has any interpretations in it (i.e. it doesn't only
+            # contain errors), then kick off the job:
+            if self.run.interpretations.count() > 0:
+                self.send_json({"status": "starting job"})
+                async_to_sync(self.channel_layer.send)(
+                    "hla_worker",
+                    {
+                        "type": "worker_process_run",
+                        "run_id": self.run.id,
+                    },
+                )
+            # Either way, report that progress occurred to all websockets:
             async_to_sync(self.channel_layer.group_send)(
                 self.channel_group_name(self.session),
                 {"type": "websocket_controller_progress_reported"},

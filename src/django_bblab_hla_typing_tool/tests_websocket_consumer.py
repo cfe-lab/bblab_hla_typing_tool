@@ -601,6 +601,55 @@ async def test_receive_batch_or_single_sequence_run_still_in_progress(
     await websocket_comm.wait()
 
 
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", ["batch", "single_sequence"])
+async def test_receive_batch_or_single_sequence_run_contains_no_interpretations(
+    websocket_comm: WebsocketCommunicator,
+    hla_allele_list: HLAAlleleList,
+    mode: JOB_INSTRUCTION_TYPE,
+):
+    success, details = await websocket_comm.connect()
+    assert success
+    assert details is None
+
+    expected_response = {"status": "no run found"}
+    response = await websocket_comm.receive_json_from()
+    assert response == expected_response
+
+    bad_length_fasta = """\
+>_
+GCTCCCACTCCATGAGGTATTTCTTCACATCCGTGTCCCGGCCCGGCCGCGGGGAGCCCCGCTTCATCGCCGTGGGCTACGTGGACGACACGCAGTTCGTGCGGTTCGACAGCGACGCCGCGAGCCAGAAGATGGAGCCGCGGGCGCCGTGGATAGAGCAGGAGGGGCCGGAGTATTGGGACCAGGAGACACGGAATATGAAGGCCCACTCACAGACTGACCGAGCGAACCTGGGGACCCTGCGCGGCTACTACAACCAGAGCGAGGACGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGTTCTCACACCATCCAGATAATGTATGGCTGCGACGTGGGGCCGGACGGGCGCTTCCTCCGCGGGTACCGGCAGGACGCCTACGACGGCAAGGATTACATCGCCCTGAACGAGGACCTGCGCTCTTGGACCGCGGCGGACATGGCAGCTCAGATCACCAAGCGCAAGTGGGAGGCGGTCCATGCGGCGGAGCAGCGGAGAGTCTACCTGGAGGGCCGGTGCGTGGACGGGCTCCGCAGATACCTGGAGAACGGGAAGGAGACGCTGCAGCGCACGG
+"""
+
+    # Submit a "start job" message:
+    await websocket_comm.send_json_to(
+        {
+            "instruction": mode,
+            "hla_allele_list_key": hla_allele_list.pk,
+            "locus": "B",
+            "mismatch_tolerance": 0,
+            "input_fasta": bad_length_fasta,
+        }
+    )
+
+    expected_response = {"status": "single sequence interpretation complete"}
+    response = await websocket_comm.receive_json_from()
+    assert response == expected_response
+
+    # Nothing else happens:
+    assert await websocket_comm.receive_nothing()
+    await websocket_comm.wait()
+
+    # Get the run that it just created:
+    run = await Run.objects.select_related("hla_allele_list").aget(session=session_key)
+    assert await run.unmatched_exon2s.acount() == 0
+    assert await run.unmatched_exon3s.acount() == 0
+    assert await run.bad_length_samples.acount() == 1
+    assert await run.samples_with_invalid_bases.acount() == 0
+    assert await run.interpretations.acount() == 0
+
+
 # The next few tests will use these helpers:
 async def _trigger_run(
     mode: JOB_INSTRUCTION_TYPE,

@@ -15,8 +15,8 @@ services:
       BBLAB_DB_NAME: ${BBLAB_DB_NAME?no db set}
       BBLAB_DB_USER: ${BBLAB_DB_USER?no db user set}
       BBLAB_DB_HOST: ${BBLAB_DB_HOST?no db host set}
-      BBLAB_DB_ROOT_PASSWORD: ${BBLAB_DB_ROOT_PASSWORD:?no root password set}
       BBLAB_DB_PASSWORD: ${BBLAB_DB_PASSWORD:?no password set}
+      BBLAB_ALLOWED_HOSTS: ${BBLAB_ALLOWED_HOSTS:-[]}
     working_dir: /workspaces/bblab_hla_typing_tool/basic_project
     command: ["uv", "run", "manage.py", "runserver", "0.0.0.0:8000"]
 
@@ -32,7 +32,6 @@ services:
       BBLAB_DB_NAME: ${BBLAB_DB_NAME?no db set}
       BBLAB_DB_USER: ${BBLAB_DB_USER?no db user set}
       BBLAB_DB_HOST: ${BBLAB_DB_HOST?no db host set}
-      BBLAB_DB_ROOT_PASSWORD: ${BBLAB_DB_ROOT_PASSWORD:?no root password set}
       BBLAB_DB_PASSWORD: ${BBLAB_DB_PASSWORD:?no password set}
     working_dir: /workspaces/bblab_hla_typing_tool/basic_project
     # command: ["uv", "run", "manage.py", "runworker", "-v", "3", "hla_worker"]

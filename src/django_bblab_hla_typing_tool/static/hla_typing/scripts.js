@@ -19,6 +19,15 @@ hlaSocket.addEventListener(
 		// Common Codes:
 		// 1006 = Abnormal closure (Handshake failed or Python crashed)
 		// 4000+ = App-specific custom closures
+		disableTabs();
+		disableInputs();
+		disableCancelButton();
+		hideNewAnalysisButton();
+		const formErrors = document.getElementById("form_errors");
+		formErrors.innerHTML = (
+			"A display error unexpectedly occurred (running analyses should " +
+			"not be affected).  Please reload the page."
+		);
 	}
 )
 
@@ -346,6 +355,7 @@ async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 			buildTextElement(failureModeMessage)
 		);
 		errorOccurred = true;
+		errorsDiv.className = "";
 		statusDisplay.innerHTML = "Could not analyze the sequence."
 		disableCancelButton();
 		showNewAnalysisButton();
@@ -714,11 +724,11 @@ function getInput () {
 function toggleOptions (changeEvent) {
 	const locus = changeEvent.target.value;
 	const inputTypeChooser = document.getElementById("input_type_choice");
-	let inputType = document.getElementById("input_type");
+	const inputType = document.getElementById("input_type");
 	if (locus == "A") {
 		inputTypeChooser.className = "hidden";
 		inputType.value = "single";
-		toggleInputType();
+		toggleInputType("single");
 	} else {
 		inputTypeChooser.className = "";
 	}
@@ -728,8 +738,7 @@ const locusSelect = document.getElementById("locus");
 locusSelect.addEventListener("change", toggleOptions);
 
 
-function toggleInputType(changeEvent) {
-	const type = changeEvent.target.value;
+function toggleInputType(inputType) {
 	const single = document.getElementById("single_mode_single");
 	const linked = document.getElementById("single_mode_linked");
 
@@ -742,8 +751,12 @@ function toggleInputType(changeEvent) {
 	}
 }
 
+function toggleInputTypeListener(changeEvent) {
+	toggleInputType(changeEvent.target.value);
+}
+
 const inputTypeChooser = document.getElementById("input_type");
-inputTypeChooser.addEventListener("change", toggleInputType);
+inputTypeChooser.addEventListener("change", toggleInputTypeListener);
 
 
 function validateForm() {
@@ -899,12 +912,12 @@ function buildResultElement (
 				`${cm["index"]}:${cm["observed_base"]}->${cm["expected_bases"].join("/")}`
 			);
 		}
-		div.appendChild(buildList(mismatches));
+		div.appendChild(buildList(mismatchStrings));
 	}
 
 	const mislist = new Array();
 	for (const mm of mismatches) {
-		mislist[i] = mm["index"] - 1;  // 0-indexed
+		mislist.push(mm["index"] - 1);  // 0-indexed
 	}
 	displaySeq(div, exon2, intron, exon3, mislist);
 
