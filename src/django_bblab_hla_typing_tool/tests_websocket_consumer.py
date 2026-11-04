@@ -605,6 +605,7 @@ async def test_receive_batch_or_single_sequence_run_still_in_progress(
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("mode", ["batch", "single_sequence"])
 async def test_receive_batch_or_single_sequence_run_contains_no_interpretations(
+    session_store,
     websocket_comm: WebsocketCommunicator,
     hla_allele_list: HLAAlleleList,
     mode: JOB_INSTRUCTION_TYPE,
@@ -633,7 +634,10 @@ GCTCCCACTCCATGAGGTATTTCTTCACATCCGTGTCCCGGCCCGGCCGCGGGGAGCCCCGCTTCATCGCCGTGGGCTAC
         }
     )
 
-    expected_response = {"status": "single sequence interpretation complete"}
+    expected_status = "batch interpretation complete"
+    if mode == "single_sequence":
+        expected_status = "single sequence interpretation complete"
+    expected_response = {"status": expected_status}
     response = await websocket_comm.receive_json_from()
     assert response == expected_response
 
@@ -642,7 +646,9 @@ GCTCCCACTCCATGAGGTATTTCTTCACATCCGTGTCCCGGCCCGGCCGCGGGGAGCCCCGCTTCATCGCCGTGGGCTAC
     await websocket_comm.wait()
 
     # Get the run that it just created:
-    run = await Run.objects.select_related("hla_allele_list").aget(session=session_key)
+    run = await Run.objects.select_related("hla_allele_list").aget(
+        session=session_store.session_key
+    )
     assert await run.unmatched_exon2s.acount() == 0
     assert await run.unmatched_exon3s.acount() == 0
     assert await run.bad_length_samples.acount() == 1
