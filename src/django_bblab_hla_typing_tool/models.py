@@ -123,6 +123,23 @@ class SampleWithInvalidBases(models.Model):
     name = models.CharField(max_length=100)
 
 
+class ExtraSample(models.Model):
+    """
+    Represents a sample that was uploaded but (intentionally) not processed.
+
+    The main example of this is if the user uploads multiple sequences while
+    doing a single-sequence analysis.  The first sequence will be analyzed,
+    and any extra sequences will be noted using this class.
+    """
+
+    run = models.ForeignKey(
+        Run,
+        on_delete=models.CASCADE,
+        related_name="extra_samples",
+    )
+    name = models.CharField(max_length=100)
+
+
 class Interpretation(models.Model):
     # These are job statuses:
     PENDING: str = "PENDING"

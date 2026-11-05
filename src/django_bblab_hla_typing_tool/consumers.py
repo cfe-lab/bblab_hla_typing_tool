@@ -146,19 +146,63 @@ class HLAToolConsumer(JsonWebsocketConsumer):
             self.run.samples_with_invalid_bases.create(name=sample_with_invalid_bases)
 
         for idx, input_seq in enumerate(result.matched_sequences):
-            self.run.interpretations.create(
-                index=idx,
-                name=input_seq.name,
-                status=Interpretation.PENDING,
-                exon2=input_seq.exon2_str,
-                intron=input_seq.intron_str,
-                exon3=input_seq.exon3_str,
-                mismatch_tolerance=job_instruction.mismatch_tolerance,
-            )
+            if job_instruction.instruction == "batch" or (
+                job_instruction.instruction == "single_sequence" and idx == 0
+            ):
+                self.run.interpretations.create(
+                    index=idx,
+                    name=input_seq.name,
+                    status=Interpretation.PENDING,
+                    exon2=input_seq.exon2_str,
+                    intron=input_seq.intron_str,
+                    exon3=input_seq.exon3_str,
+                    mismatch_tolerance=job_instruction.mismatch_tolerance,
+                )
+            else:  # this is a single-sequence run and this is an extra sample
+                self.run.extra_samples.create(name=input_seq.name)
 
         return self.run
 
+    def _create_and_start_run(self, job_instruction: HLAJobInstruction):
+        assert job_instruction.instruction in ("batch", "single_sequence")
+        with transaction.atomic():
+            if self.run is not None:
+                try:
+                    self.run.refresh_from_db()
+                    if not self.run.cancelled and not self.run.is_complete():
+                        self.send_json({"status": "run still in progress"})
+                        return
+                    # Having reached here, we know that the run is complete.
+                    self.run.delete()
+                except Run.DoesNotExist:
+                    pass
+
+            # This populates self.run.
+            self.create_run(job_instruction)
+
+        # If the run has any interpretations in it (i.e. it doesn't only
+        # contain errors), then kick off the job:
+        if self.run.interpretations.count() > 0:
+            self.send_json({"status": "starting job"})
+            async_to_sync(self.channel_layer.send)(
+                "hla_worker",
+                {
+                    "type": "worker_process_run",
+                    "run_id": self.run.id,
+                },
+            )
+        # Either way, report that progress occurred to all websockets:
+        async_to_sync(self.channel_layer.group_send)(
+            self.channel_group_name(self.session),
+            {"type": "websocket_controller_progress_reported"},
+        )
+
     def receive(self, text_data):
+        """
+        Handle instructions received from the websocket.
+
+        These instructions must be as laid out by HLAJobInstruction.
+        """
         received: HLAJobInstruction = HLAJobInstruction.model_validate(
             json.loads(text_data)
         )
@@ -189,37 +233,7 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                     )
 
         elif received.instruction in ("batch", "single_sequence"):
-            with transaction.atomic():
-                if self.run is not None:
-                    try:
-                        self.run.refresh_from_db()
-                        if not self.run.cancelled and not self.run.is_complete():
-                            self.send_json({"status": "run still in progress"})
-                            return
-                        # Having reached here, we know that the run is complete.
-                        self.run.delete()
-                    except Run.DoesNotExist:
-                        pass
-
-                # This populates self.run.
-                self.create_run(received)
-
-            # If the run has any interpretations in it (i.e. it doesn't only
-            # contain errors), then kick off the job:
-            if self.run.interpretations.count() > 0:
-                self.send_json({"status": "starting job"})
-                async_to_sync(self.channel_layer.send)(
-                    "hla_worker",
-                    {
-                        "type": "worker_process_run",
-                        "run_id": self.run.id,
-                    },
-                )
-            # Either way, report that progress occurred to all websockets:
-            async_to_sync(self.channel_layer.group_send)(
-                self.channel_group_name(self.session),
-                {"type": "websocket_controller_progress_reported"},
-            )
+            self._create_and_start_run(received)
 
     def websocket_controller_run_cancelled(self, event) -> None:
         self.run.refresh_from_db()

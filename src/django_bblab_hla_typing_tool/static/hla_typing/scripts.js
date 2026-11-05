@@ -362,8 +362,14 @@ async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 		return;
 	}
 
-	// Having reached here, we know there's an interpretation.
+	// Having reached here, we know there's exactly one interpretation.
 	const interp = ssAnalysisData["interpretations"][0];
+
+	// There might be some extra samples, though:
+	// FIXME continue from here
+	// if (ssAnalysisData["extra_samples"].length > 0) {
+	// 	for FIXME
+	// }
 
 	let analysisStarted = true;
 	let analysisCompleted = false;

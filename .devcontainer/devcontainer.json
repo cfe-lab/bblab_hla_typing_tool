@@ -10,7 +10,7 @@
 		"ghcr.io/devcontainers-extra/features/apt-packages:1": {
 			"clean_ppas": true,
 			"preserve_apt_list": true,
-			"packages": "redis,htop,curl,dnsutils,wget,iputils-ping",
+			"packages": "redis,htop,curl,dnsutils,wget,iputils-ping,mariadb-client",
 			"ppas": ""
 		}
 	},
