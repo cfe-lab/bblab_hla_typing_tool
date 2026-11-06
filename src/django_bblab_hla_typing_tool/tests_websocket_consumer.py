@@ -634,10 +634,14 @@ GCTCCCACTCCATGAGGTATTTCTTCACATCCGTGTCCCGGCCCGGCCGCGGGGAGCCCCGCTTCATCGCCGTGGGCTAC
         }
     )
 
-    expected_status = "batch interpretation complete"
+    expected_response = {
+        "status": "batch interpretation complete",
+    }
     if mode == "single_sequence":
-        expected_status = "single sequence interpretation complete"
-    expected_response = {"status": expected_status}
+        expected_response = {
+            "status": "single sequence input error",
+            "type": "Sequence has incorrect length.",
+        }
     response = await websocket_comm.receive_json_from()
     assert response == expected_response
 
@@ -645,15 +649,18 @@ GCTCCCACTCCATGAGGTATTTCTTCACATCCGTGTCCCGGCCCGGCCGCGGGGAGCCCCGCTTCATCGCCGTGGGCTAC
     assert await websocket_comm.receive_nothing()
     await websocket_comm.wait()
 
-    # Get the run that it just created:
-    run = await Run.objects.select_related("hla_allele_list").aget(
-        session=session_store.session_key
-    )
-    assert await run.unmatched_exon2s.acount() == 0
-    assert await run.unmatched_exon3s.acount() == 0
-    assert await run.bad_length_samples.acount() == 1
-    assert await run.samples_with_invalid_bases.acount() == 0
-    assert await run.interpretations.acount() == 0
+    if mode == "batch":
+        # Get the run that it just created:
+        run = await Run.objects.select_related("hla_allele_list").aget(
+            session=session_store.session_key
+        )
+        assert await run.unmatched_exon2s.acount() == 0
+        assert await run.unmatched_exon3s.acount() == 0
+        assert await run.bad_length_samples.acount() == 1
+        assert await run.samples_with_invalid_bases.acount() == 0
+        assert await run.interpretations.acount() == 0
+    else:
+        assert await Run.objects.select_related("hla_allele_list").acount() == 0
 
 
 # The next few tests will use these helpers:

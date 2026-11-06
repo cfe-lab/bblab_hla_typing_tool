@@ -56,6 +56,14 @@ hlaSocket.addEventListener(
 			submitStatusDisplay.innerHTML = "Analysis cancelled.";
 			disableCancelButton();
 			showNewAnalysisButton();
+		} else if (jobStatus == "single sequence input error") {
+			if (refreshTimer) {
+				clearInterval(refreshTimer);
+			}
+			submitStatusDisplay.innerHTML = messageData["type"];
+			disableInputs();
+			disableCancelButton();
+			showNewAnalysisButton();
 		} else if (jobStatus == "job started") {
 			disableInputs();
 			enableCancelButton();
@@ -339,37 +347,32 @@ async function refreshSingleSequenceAnalysis(ssAnalysisData) {
 	ssInterpretationsDiv.className = "";
 
 	let errorOccurred = false;
-	if (ssAnalysisData["interpretations"].length == 0) {
-		let failureModeMessage = "";
-		if (ssAnalysisData["bad_length_samples"].length > 0) {
-			failureModeMessage = "Sequence has incorrect length."
-		} else if (ssAnalysisData["samples_with_invalid_bases"].length > 0) {
-			failureModeMessage = "Sequence contains invalid bases."
-		} else if (
-			ssAnalysisData["unmatched_exon2s"].length > 0
-			|| ssAnalysisData["unmatched_exon3s"].length > 0
-		) {
-			failureModeMessage = "Could not process an unmatched exon sequence."
-		}
-		errorsEntriesDiv.appendChild(
-			buildTextElement(failureModeMessage)
-		);
-		errorOccurred = true;
-		errorsDiv.className = "";
-		statusDisplay.innerHTML = "Could not analyze the sequence."
-		disableCancelButton();
-		showNewAnalysisButton();
-		return;
-	}
+	// We have backend validation that prevents this code from being reached now.
+	// if (ssAnalysisData["interpretations"].length == 0) {
+	// 	let failureModeMessage = "";
+	// 	if (ssAnalysisData["bad_length_samples"].length > 0) {
+	// 		failureModeMessage = "Sequence has incorrect length."
+	// 	} else if (ssAnalysisData["samples_with_invalid_bases"].length > 0) {
+	// 		failureModeMessage = "Sequence contains invalid bases."
+	// 	} else if (
+	// 		ssAnalysisData["unmatched_exon2s"].length > 0
+	// 		|| ssAnalysisData["unmatched_exon3s"].length > 0
+	// 	) {
+	// 		failureModeMessage = "Could not process an unmatched exon sequence."
+	// 	}
+	// 	errorsEntriesDiv.appendChild(
+	// 		buildTextElement(failureModeMessage)
+	// 	);
+	// 	errorOccurred = true;
+	// 	errorsDiv.className = "";
+	// 	statusDisplay.innerHTML = "Could not analyze the sequence."
+	// 	disableCancelButton();
+	// 	showNewAnalysisButton();
+	// 	return;
+	// }
 
 	// Having reached here, we know there's exactly one interpretation.
 	const interp = ssAnalysisData["interpretations"][0];
-
-	// There might be some extra samples, though:
-	// FIXME continue from here
-	// if (ssAnalysisData["extra_samples"].length > 0) {
-	// 	for FIXME
-	// }
 
 	let analysisStarted = true;
 	let analysisCompleted = false;

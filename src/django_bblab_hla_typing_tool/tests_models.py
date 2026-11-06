@@ -4,6 +4,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.core.exceptions import ValidationError
 from hla_algorithm.hla_algorithm import HLAAlgorithm
 from hla_algorithm.models import (
     AllelePairs,
@@ -17,7 +18,15 @@ from hla_algorithm.models import (
 )
 from hla_algorithm.utils import HLA_LOCUS
 
-from .models import DbMatchingAllelePair, Interpretation, Run
+from .models import (
+    BadLengthSample,
+    DbMatchingAllelePair,
+    Interpretation,
+    Run,
+    SampleWithInvalidBases,
+    UnmatchedExon2,
+    UnmatchedExon3,
+)
 
 INTERPRETATION_STATUS = Literal[
     "PENDING",
@@ -27,6 +36,227 @@ INTERPRETATION_STATUS = Literal[
     "NO_MATCHING_STANDARDS",
     "STOPPED",
 ]
+
+
+@pytest.mark.parametrize(
+    (
+        "mode, locus, unmatched_exon2s, unmatched_exon3s, bad_length_samples, "
+        "samples_with_invalid_bases, interpretations"
+    ),
+    [
+        pytest.param(
+            "batch",
+            "A",
+            [UnmatchedExon2(name="E1_exon2")],
+            [UnmatchedExon3(name="E2_exon3"), UnmatchedExon3(name="E3_exon3")],
+            [BadLengthSample(name="E1_exon3", sequence_length=200)],
+            [SampleWithInvalidBases(name="E2_exon2")],
+            [
+                Interpretation(
+                    index=0,
+                    name="E4",
+                    exon2="A" * 270,
+                    exon3="G" * 276,
+                )
+            ],
+            id="batch_mode_doesnt_check",
+        ),
+        pytest.param(
+            "single_sequence",
+            "B",
+            [],
+            [],
+            [],
+            [],
+            [
+                Interpretation(
+                    index=0,
+                    name="E4",
+                    exon2="A" * 270,
+                    exon3="G" * 276,
+                )
+            ],
+            id="single_sequence_mode_with_interpretation",
+        ),
+        pytest.param(
+            "single_sequence",
+            "C",
+            [],
+            [],
+            [],
+            [],
+            [],
+            id="single_sequence_mode_without_interpretation",
+        ),
+    ],
+)
+def test_run_clean_good_cases(
+    db,
+    session,
+    hla_allele_list,
+    mode: Literal["batch", "single_sequence"],
+    locus: HLA_LOCUS,
+    unmatched_exon2s: list[UnmatchedExon2],
+    unmatched_exon3s: list[UnmatchedExon3],
+    bad_length_samples: list[BadLengthSample],
+    samples_with_invalid_bases: list[SampleWithInvalidBases],
+    interpretations: list[Interpretation],
+):
+    run: Run = Run(
+        session=session,
+        mode=mode,
+        locus=locus,
+        hla_allele_list=hla_allele_list,
+    )
+    run.save()
+    for unmatched_exon2 in unmatched_exon2s:
+        unmatched_exon2.run = run
+        unmatched_exon2.save()
+    for unmatched_exon3 in unmatched_exon3s:
+        unmatched_exon3.run = run
+        unmatched_exon3.save()
+    for bad_length_sample in bad_length_samples:
+        bad_length_sample.run = run
+        bad_length_sample.save()
+    for sample_with_invalid_bases in samples_with_invalid_bases:
+        sample_with_invalid_bases.run = run
+        sample_with_invalid_bases.save()
+    for interpretation in interpretations:
+        interpretation.run = run
+        interpretation.save()
+    run.full_clean()
+
+
+@pytest.mark.parametrize(
+    (
+        "locus, unmatched_exon2s, unmatched_exon3s, bad_length_samples, "
+        "samples_with_invalid_bases, interpretations, expected_error_message"
+    ),
+    [
+        pytest.param(
+            "A",
+            [UnmatchedExon2(name="E1_exon2")],
+            [],
+            [],
+            [],
+            [],
+            "Single sequence Run should not contain any erroneous samples",
+            id="unmatched_exon2",
+        ),
+        pytest.param(
+            "B",
+            [],
+            [UnmatchedExon3(name="E1_exon3"), UnmatchedExon3(name="E2_exon3")],
+            [],
+            [],
+            [],
+            "Single sequence Run should not contain any erroneous samples",
+            id="unmatched_exon3",
+        ),
+        pytest.param(
+            "C",
+            [],
+            [],
+            [BadLengthSample(name="E3", sequence_length=200)],
+            [],
+            [],
+            "Single sequence Run should not contain any erroneous samples",
+            id="bad_length_sample",
+        ),
+        pytest.param(
+            "A",
+            [],
+            [],
+            [],
+            [SampleWithInvalidBases(name="E4")],
+            [],
+            "Single sequence Run should not contain any erroneous samples",
+            id="sample_with_invalid_bases",
+        ),
+        pytest.param(
+            "B",
+            [],
+            [],
+            [],
+            [],
+            [
+                Interpretation(
+                    index=0,
+                    name="E4",
+                    exon2="A" * 270,
+                    exon3="G" * 276,
+                ),
+                Interpretation(
+                    index=1,
+                    name="E5",
+                    exon2="A" * 270,
+                    exon3="C" * 276,
+                ),
+            ],
+            "Single sequence Run should not contain multiple Interpretations",
+            id="multiple_interpretations",
+        ),
+        pytest.param(
+            "C",
+            [UnmatchedExon2(name="E1_exon2")],
+            [UnmatchedExon3(name="E2_exon3"), UnmatchedExon3(name="E3_exon3")],
+            [BadLengthSample(name="E1_exon3", sequence_length=200)],
+            [SampleWithInvalidBases(name="E2_exon2")],
+            [
+                Interpretation(
+                    index=0,
+                    name="E4",
+                    exon2="A" * 270,
+                    exon3="G" * 276,
+                ),
+                Interpretation(
+                    index=1,
+                    name="E5",
+                    exon2="A" * 270,
+                    exon3="C" * 276,
+                ),
+            ],
+            "Single sequence Run should not contain any erroneous samples",
+            id="erroneous_samples_reported_before_multiple_interpretations",
+        ),
+    ],
+)
+def test_run_clean_bad_cases(
+    db,
+    session,
+    hla_allele_list,
+    locus: HLA_LOCUS,
+    unmatched_exon2s: list[UnmatchedExon2],
+    unmatched_exon3s: list[UnmatchedExon3],
+    bad_length_samples: list[BadLengthSample],
+    samples_with_invalid_bases: list[SampleWithInvalidBases],
+    interpretations: list[Interpretation],
+    expected_error_message: str,
+):
+    run: Run = Run(
+        session=session,
+        mode="single_sequence",
+        locus=locus,
+        hla_allele_list=hla_allele_list,
+    )
+    run.save()
+    for unmatched_exon2 in unmatched_exon2s:
+        unmatched_exon2.run = run
+        unmatched_exon2.save()
+    for unmatched_exon3 in unmatched_exon3s:
+        unmatched_exon3.run = run
+        unmatched_exon3.save()
+    for bad_length_sample in bad_length_samples:
+        bad_length_sample.run = run
+        bad_length_sample.save()
+    for sample_with_invalid_bases in samples_with_invalid_bases:
+        sample_with_invalid_bases.run = run
+        sample_with_invalid_bases.save()
+    for interpretation in interpretations:
+        interpretation.run = run
+        interpretation.save()
+    with pytest.raises(ValidationError, match=expected_error_message):
+        run.full_clean()
 
 
 @pytest.mark.parametrize(

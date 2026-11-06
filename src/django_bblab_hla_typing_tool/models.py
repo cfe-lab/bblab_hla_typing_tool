@@ -2,6 +2,7 @@ from functools import cached_property
 from typing import cast
 
 from django.contrib.sessions.models import Session
+from django.core.exceptions import ValidationError
 from django.db import models
 from hla_algorithm.hla_algorithm import HLAAlgorithm, HLAInterpretation
 from hla_algorithm.models import (
@@ -51,7 +52,7 @@ class Run(models.Model):
         null=False,
     )
     creation_time = models.DateTimeField(auto_now_add=True)
-    worker_channel_name = models.CharField(max_length=500, default="")
+    worker_channel_name = models.CharField(max_length=500, default="", blank=True)
     mode = models.CharField(max_length=20, choices=JOB_TYPES, default=SINGLE_SEQUENCE)
     locus = models.CharField(max_length=1, choices=LOCI)
     hla_allele_list = models.ForeignKey(HLAAlleleList, on_delete=models.CASCADE)
@@ -68,6 +69,27 @@ class Run(models.Model):
             )
             for interp in self.interpretations.all()
         )
+
+    def clean(self):
+        if self.mode != self.SINGLE_SEQUENCE:
+            return
+
+        for error_mgr in (
+            self.unmatched_exon2s,
+            self.unmatched_exon3s,
+            self.bad_length_samples,
+            self.samples_with_invalid_bases,
+        ):
+            if error_mgr.count() > 0:
+                raise ValidationError(
+                    "Single sequence Run should not contain any erroneous samples"
+                )
+            pass
+
+        if self.interpretations.count() > 1:
+            raise ValidationError(
+                "Single sequence Run should not contain multiple Interpretations"
+            )
 
 
 class UnmatchedExon2(models.Model):
@@ -119,23 +141,6 @@ class SampleWithInvalidBases(models.Model):
         Run,
         on_delete=models.CASCADE,
         related_name="samples_with_invalid_bases",
-    )
-    name = models.CharField(max_length=100)
-
-
-class ExtraSample(models.Model):
-    """
-    Represents a sample that was uploaded but (intentionally) not processed.
-
-    The main example of this is if the user uploads multiple sequences while
-    doing a single-sequence analysis.  The first sequence will be analyzed,
-    and any extra sequences will be noted using this class.
-    """
-
-    run = models.ForeignKey(
-        Run,
-        on_delete=models.CASCADE,
-        related_name="extra_samples",
     )
     name = models.CharField(max_length=100)
 

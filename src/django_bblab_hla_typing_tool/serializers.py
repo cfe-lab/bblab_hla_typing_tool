@@ -13,7 +13,6 @@ from rest_framework.serializers import (
 from .models import (
     BadLengthSample,
     DbMatchingAllelePair,
-    ExtraSample,
     Interpretation,
     Run,
     SampleWithInvalidBases,
@@ -316,22 +315,11 @@ class SampleWithInvalidBasesSerializer(ModelSerializer):
         ]
 
 
-class ExtraSampleSerializer(ModelSerializer):
-    class Meta:
-        model = ExtraSample
-        fields = [
-            "id",
-            "run",
-            "name",
-        ]
-
-
 class RunSerializer(ModelSerializer):
     unmatched_exon2s = UnmatchedExon2Serializer(many=True)
     unmatched_exon3s = UnmatchedExon3Serializer(many=True)
     bad_length_samples = BadLengthSampleSerializer(many=True)
     samples_with_invalid_bases = SampleWithInvalidBasesSerializer(many=True)
-    extra_samples = ExtraSampleSerializer(many=True)
     interpretations = InterpretationSerializer(many=True)
 
     class Meta:
@@ -346,6 +334,6 @@ class RunSerializer(ModelSerializer):
             "unmatched_exon3s",
             "bad_length_samples",
             "samples_with_invalid_bases",
-            "extra_samples",
+            # "extra_samples",
             "interpretations",
         ]

@@ -94,7 +94,11 @@ class HLAToolConsumer(JsonWebsocketConsumer):
 
     def create_run(
         self,
-        job_instruction: HLAJobInstruction,
+        mode: Literal["batch", "single_sequence"],
+        hla_allele_list_key: int,
+        locus: HLA_LOCUS,
+        mismatch_tolerance: int,
+        input_fasta: str,
     ) -> Run:
         """
         Create a Run in the database for a worker to fill in.
@@ -105,7 +109,7 @@ class HLAToolConsumer(JsonWebsocketConsumer):
 
         # Load the desired HLA allele list:
         hla_allele_list: HLAAlleleList = HLAAlleleList.objects.get(
-            pk=job_instruction.hla_allele_list_key
+            pk=hla_allele_list_key
         )
         with hla_allele_list.standards_yaml:
             ls: LoadedStandards = HLAAlgorithm.read_hla_standards(
@@ -117,68 +121,165 @@ class HLAToolConsumer(JsonWebsocketConsumer):
             "C": sorted(ls["standards"]["C"].keys())[0],
         }
 
+        result: PairExonsResult = pair_exons(
+            Bio.SeqIO.parse(StringIO(input_fasta), "fasta"),
+            locus,
+            ls["standards"][locus][example_standard_names[locus]],
+        )
+
+        if mode == "batch":
+            self._create_batch_run(
+                hla_allele_list,
+                locus,
+                mismatch_tolerance,
+                result,
+            )
+        else:  # mode == "single_sequence"
+            # Note that this might raise SingleSequenceInputError, which we
+            # want to percolate upward.
+            self._create_single_sequence_run(
+                hla_allele_list,
+                locus,
+                mismatch_tolerance,
+                result,
+            )
+
+        return self.run
+
+    class SingleSequenceInputError(Exception):
+        pass
+
+    def _create_single_sequence_run(
+        self,
+        hla_allele_list: HLAAlleleList,
+        locus: HLA_LOCUS,
+        mismatch_tolerance: int,
+        pair_exons_result: PairExonsResult,
+    ) -> Run:
+        num_samples: int = (
+            len(pair_exons_result.unmatched_exon2)
+            + len(pair_exons_result.unmatched_exon3)
+            + len(pair_exons_result.bad_length)
+            + len(pair_exons_result.invalid_bases)
+            + len(pair_exons_result.matched_sequences)
+        )
+        if num_samples > 1:
+            raise self.SingleSequenceInputError("Input contains too many samples.")
+        if len(pair_exons_result.unmatched_exon2) > 0:
+            raise self.SingleSequenceInputError(
+                "Could not process an unmatched exon 2 sequence."
+            )
+        if len(pair_exons_result.unmatched_exon3) > 0:
+            raise self.SingleSequenceInputError(
+                "Could not process an unmatched exon 3 sequence."
+            )
+        if len(pair_exons_result.bad_length) > 0:
+            raise self.SingleSequenceInputError("Sequence has incorrect length.")
+        if len(pair_exons_result.invalid_bases) > 0:
+            raise self.SingleSequenceInputError("Sequence contains invalid bases.")
+
+        # Having reached here, we have a good single sequence run with exactly
+        # one matched sequence.
         self.run: Run = Run(
             session=self.session,
-            mode=job_instruction.instruction,
+            mode=Run.SINGLE_SEQUENCE,
             hla_allele_list=hla_allele_list,
-            locus=job_instruction.locus,
+            locus=locus,
+        )
+        self.run.save()
+        input_seq = pair_exons_result.matched_sequences[0]
+        self.run.interpretations.create(
+            index=0,
+            name=input_seq.name,
+            status=Interpretation.PENDING,
+            exon2=input_seq.exon2_str,
+            intron=input_seq.intron_str,
+            exon3=input_seq.exon3_str,
+            mismatch_tolerance=mismatch_tolerance,
+        )
+        self.run.full_clean()
+
+        return self.run
+
+    def _create_batch_run(
+        self,
+        hla_allele_list: HLAAlleleList,
+        locus: HLA_LOCUS,
+        mismatch_tolerance: int,
+        pair_exons_result: PairExonsResult,
+    ):
+        self.run: Run = Run(
+            session=self.session,
+            mode=Run.BATCH,
+            hla_allele_list=hla_allele_list,
+            locus=locus,
         )
         self.run.save()
 
-        result: PairExonsResult = pair_exons(
-            Bio.SeqIO.parse(StringIO(job_instruction.input_fasta), "fasta"),
-            job_instruction.locus,
-            ls["standards"][job_instruction.locus][
-                example_standard_names[job_instruction.locus]
-            ],
-        )
-
-        for unmatched_exon2 in sorted(result.unmatched_exon2.keys()):
+        for unmatched_exon2 in sorted(pair_exons_result.unmatched_exon2.keys()):
             self.run.unmatched_exon2s.create(name=unmatched_exon2)
-        for unmatched_exon3 in sorted(result.unmatched_exon3.keys()):
+        for unmatched_exon3 in sorted(pair_exons_result.unmatched_exon3.keys()):
             self.run.unmatched_exon3s.create(name=unmatched_exon3)
-        for bad_length_sample_name, sequence_length in result.bad_length:
+        for bad_length_sample_name, sequence_length in pair_exons_result.bad_length:
             self.run.bad_length_samples.create(
                 name=bad_length_sample_name,
                 sequence_length=sequence_length,
             )
-        for sample_with_invalid_bases in result.invalid_bases:
+        for sample_with_invalid_bases in pair_exons_result.invalid_bases:
             self.run.samples_with_invalid_bases.create(name=sample_with_invalid_bases)
 
-        for idx, input_seq in enumerate(result.matched_sequences):
-            if job_instruction.instruction == "batch" or (
-                job_instruction.instruction == "single_sequence" and idx == 0
-            ):
-                self.run.interpretations.create(
-                    index=idx,
-                    name=input_seq.name,
-                    status=Interpretation.PENDING,
-                    exon2=input_seq.exon2_str,
-                    intron=input_seq.intron_str,
-                    exon3=input_seq.exon3_str,
-                    mismatch_tolerance=job_instruction.mismatch_tolerance,
-                )
-            else:  # this is a single-sequence run and this is an extra sample
-                self.run.extra_samples.create(name=input_seq.name)
+        for idx, input_seq in enumerate(pair_exons_result.matched_sequences):
+            self.run.interpretations.create(
+                index=idx,
+                name=input_seq.name,
+                status=Interpretation.PENDING,
+                exon2=input_seq.exon2_str,
+                intron=input_seq.intron_str,
+                exon3=input_seq.exon3_str,
+                mismatch_tolerance=mismatch_tolerance,
+            )
+        self.run.full_clean()
 
         return self.run
 
-    def _create_and_start_run(self, job_instruction: HLAJobInstruction):
-        assert job_instruction.instruction in ("batch", "single_sequence")
-        with transaction.atomic():
-            if self.run is not None:
-                try:
-                    self.run.refresh_from_db()
-                    if not self.run.cancelled and not self.run.is_complete():
-                        self.send_json({"status": "run still in progress"})
-                        return
-                    # Having reached here, we know that the run is complete.
-                    self.run.delete()
-                except Run.DoesNotExist:
-                    pass
+    def _create_and_start_run(
+        self,
+        mode: Literal["batch", "single_sequence"],
+        hla_allele_list_key: int,
+        locus: HLA_LOCUS,
+        mismatch_tolerance: int,
+        input_fasta: str,
+    ):
+        try:
+            with transaction.atomic():
+                if self.run is not None:
+                    try:
+                        self.run.refresh_from_db()
+                        if not self.run.cancelled and not self.run.is_complete():
+                            self.send_json({"status": "run still in progress"})
+                            return
+                        # Having reached here, we know that the run is complete.
+                        self.run.delete()
+                    except Run.DoesNotExist:
+                        pass
 
-            # This populates self.run.
-            self.create_run(job_instruction)
+                # This populates self.run.
+                self.create_run(
+                    mode,
+                    hla_allele_list_key,
+                    locus,
+                    mismatch_tolerance,
+                    input_fasta,
+                )
+        except self.SingleSequenceInputError as e:
+            # Report this back to the websocket.
+            self.send_json(
+                {
+                    "status": "single sequence input error",
+                    "type": str(e),
+                }
+            )
+            return
 
         # If the run has any interpretations in it (i.e. it doesn't only
         # contain errors), then kick off the job:
@@ -233,7 +334,13 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                     )
 
         elif received.instruction in ("batch", "single_sequence"):
-            self._create_and_start_run(received)
+            self._create_and_start_run(
+                cast(Literal["batch", "single_sequence"], received.instruction),
+                cast(int, received.hla_allele_list_key),
+                cast(HLA_LOCUS, received.locus),
+                cast(int, received.mismatch_tolerance),
+                cast(str, received.input_fasta),
+            )
 
     def websocket_controller_run_cancelled(self, event) -> None:
         self.run.refresh_from_db()
