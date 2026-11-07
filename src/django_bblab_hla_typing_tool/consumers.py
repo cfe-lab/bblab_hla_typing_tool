@@ -156,15 +156,13 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         mismatch_tolerance: int,
         pair_exons_result: PairExonsResult,
     ) -> Run:
-        num_samples: int = (
-            len(pair_exons_result.unmatched_exon2)
-            + len(pair_exons_result.unmatched_exon3)
-            + len(pair_exons_result.bad_length)
-            + len(pair_exons_result.invalid_bases)
-            + len(pair_exons_result.matched_sequences)
-        )
-        if num_samples > 1:
-            raise self.SingleSequenceInputError("Input contains too many samples.")
+        # These go before the other checks because if an exon2 or exon3 sequence
+        # has incorrect length or invalid bases, it will cause its match (if it
+        # exists) to count as unmatched.
+        if len(pair_exons_result.bad_length) > 0:
+            raise self.SingleSequenceInputError("Sequence has incorrect length.")
+        if len(pair_exons_result.invalid_bases) > 0:
+            raise self.SingleSequenceInputError("Sequence contains invalid bases.")
         if len(pair_exons_result.unmatched_exon2) > 0:
             raise self.SingleSequenceInputError(
                 "Could not process an unmatched exon 2 sequence."
@@ -173,10 +171,9 @@ class HLAToolConsumer(JsonWebsocketConsumer):
             raise self.SingleSequenceInputError(
                 "Could not process an unmatched exon 3 sequence."
             )
-        if len(pair_exons_result.bad_length) > 0:
-            raise self.SingleSequenceInputError("Sequence has incorrect length.")
-        if len(pair_exons_result.invalid_bases) > 0:
-            raise self.SingleSequenceInputError("Sequence contains invalid bases.")
+        # Having reached here, we know there are only matched sequences.
+        if len(pair_exons_result.matched_sequences) > 1:
+            raise self.SingleSequenceInputError("Input contains too many samples.")
 
         # Having reached here, we have a good single sequence run with exactly
         # one matched sequence.
@@ -242,6 +239,50 @@ class HLAToolConsumer(JsonWebsocketConsumer):
 
         return self.run
 
+    def receive(self, text_data):
+        """
+        Handle instructions received from the websocket.
+
+        These instructions must be as laid out by HLAJobInstruction.
+        """
+        received: HLAJobInstruction = HLAJobInstruction.model_validate(
+            json.loads(text_data)
+        )
+
+        if received.instruction == "cancel":
+            if self.run is None:
+                pass
+            else:
+                run_cancelled: bool = False
+                with transaction.atomic():
+                    try:
+                        self.run.refresh_from_db(
+                            from_queryset=Run.objects.prefetch_related(
+                                "interpretations"
+                            )
+                        )
+                    except Run.DoesNotExist:
+                        pass
+                    if not self.run.is_complete() and not self.run.cancelled:
+                        run_cancelled = True
+                        self.run.cancelled = True
+                        self.run.save()
+
+                if run_cancelled:
+                    async_to_sync(self.channel_layer.group_send)(
+                        self.channel_group_name(self.session),
+                        {"type": "websocket_controller_run_cancelled"},
+                    )
+
+        elif received.instruction in ("batch", "single_sequence"):
+            self._create_and_start_run(
+                cast(Literal["batch", "single_sequence"], received.instruction),
+                cast(int, received.hla_allele_list_key),
+                cast(HLA_LOCUS, received.locus),
+                cast(int, received.mismatch_tolerance),
+                cast(str, received.input_fasta),
+            )
+
     def _create_and_start_run(
         self,
         mode: Literal["batch", "single_sequence"],
@@ -297,50 +338,6 @@ class HLAToolConsumer(JsonWebsocketConsumer):
             self.channel_group_name(self.session),
             {"type": "websocket_controller_progress_reported"},
         )
-
-    def receive(self, text_data):
-        """
-        Handle instructions received from the websocket.
-
-        These instructions must be as laid out by HLAJobInstruction.
-        """
-        received: HLAJobInstruction = HLAJobInstruction.model_validate(
-            json.loads(text_data)
-        )
-
-        if received.instruction == "cancel":
-            if self.run is None:
-                pass
-            else:
-                run_cancelled: bool = False
-                with transaction.atomic():
-                    try:
-                        self.run.refresh_from_db(
-                            from_queryset=Run.objects.prefetch_related(
-                                "interpretations"
-                            )
-                        )
-                    except Run.DoesNotExist:
-                        pass
-                    if not self.run.is_complete() and not self.run.cancelled:
-                        run_cancelled = True
-                        self.run.cancelled = True
-                        self.run.save()
-
-                if run_cancelled:
-                    async_to_sync(self.channel_layer.group_send)(
-                        self.channel_group_name(self.session),
-                        {"type": "websocket_controller_run_cancelled"},
-                    )
-
-        elif received.instruction in ("batch", "single_sequence"):
-            self._create_and_start_run(
-                cast(Literal["batch", "single_sequence"], received.instruction),
-                cast(int, received.hla_allele_list_key),
-                cast(HLA_LOCUS, received.locus),
-                cast(int, received.mismatch_tolerance),
-                cast(str, received.input_fasta),
-            )
 
     def websocket_controller_run_cancelled(self, event) -> None:
         self.run.refresh_from_db()

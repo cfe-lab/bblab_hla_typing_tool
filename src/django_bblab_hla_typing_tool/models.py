@@ -1,4 +1,5 @@
 from functools import cached_property
+from gettext import gettext
 from typing import cast
 
 from django.contrib.sessions.models import Session
@@ -14,6 +15,8 @@ from hla_algorithm.models import (
     MatchingAllelePair,
 )
 from hla_algorithm.utils import HLA_LOCUS, nuc2bin
+
+_ = gettext
 
 
 class HLAAlleleList(models.Model):
@@ -74,6 +77,8 @@ class Run(models.Model):
         if self.mode != self.SINGLE_SEQUENCE:
             return
 
+        errors: list[ValidationError] = []
+
         for error_mgr in (
             self.unmatched_exon2s,
             self.unmatched_exon3s,
@@ -81,15 +86,30 @@ class Run(models.Model):
             self.samples_with_invalid_bases,
         ):
             if error_mgr.count() > 0:
-                raise ValidationError(
-                    "Single sequence Run should not contain any erroneous samples"
+                errors.append(
+                    ValidationError(
+                        _(
+                            "Single sequence Run should not contain any erroneous samples"
+                        ),
+                        code="erroneous_samples",
+                    )
                 )
             pass
 
         if self.interpretations.count() > 1:
-            raise ValidationError(
-                "Single sequence Run should not contain multiple Interpretations"
+            errors.append(
+                ValidationError(
+                    _(
+                        "Single sequence Run should not contain multiple Interpretations"
+                    ),
+                    code="multiple_interpretations",
+                )
             )
+
+        if len(errors) == 1:
+            raise errors[0]
+        elif len(errors) > 1:
+            raise ValidationError(errors)
 
 
 class UnmatchedExon2(models.Model):

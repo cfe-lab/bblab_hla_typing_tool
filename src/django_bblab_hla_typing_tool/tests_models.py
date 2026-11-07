@@ -130,7 +130,7 @@ def test_run_clean_good_cases(
 @pytest.mark.parametrize(
     (
         "locus, unmatched_exon2s, unmatched_exon3s, bad_length_samples, "
-        "samples_with_invalid_bases, interpretations, expected_error_message"
+        "samples_with_invalid_bases, interpretations, expected_error_codes"
     ),
     [
         pytest.param(
@@ -140,7 +140,7 @@ def test_run_clean_good_cases(
             [],
             [],
             [],
-            "Single sequence Run should not contain any erroneous samples",
+            {"erroneous_samples"},
             id="unmatched_exon2",
         ),
         pytest.param(
@@ -150,7 +150,7 @@ def test_run_clean_good_cases(
             [],
             [],
             [],
-            "Single sequence Run should not contain any erroneous samples",
+            {"erroneous_samples"},
             id="unmatched_exon3",
         ),
         pytest.param(
@@ -160,7 +160,7 @@ def test_run_clean_good_cases(
             [BadLengthSample(name="E3", sequence_length=200)],
             [],
             [],
-            "Single sequence Run should not contain any erroneous samples",
+            {"erroneous_samples"},
             id="bad_length_sample",
         ),
         pytest.param(
@@ -170,7 +170,7 @@ def test_run_clean_good_cases(
             [],
             [SampleWithInvalidBases(name="E4")],
             [],
-            "Single sequence Run should not contain any erroneous samples",
+            {"erroneous_samples"},
             id="sample_with_invalid_bases",
         ),
         pytest.param(
@@ -193,7 +193,7 @@ def test_run_clean_good_cases(
                     exon3="C" * 276,
                 ),
             ],
-            "Single sequence Run should not contain multiple Interpretations",
+            {"multiple_interpretations"},
             id="multiple_interpretations",
         ),
         pytest.param(
@@ -216,8 +216,8 @@ def test_run_clean_good_cases(
                     exon3="C" * 276,
                 ),
             ],
-            "Single sequence Run should not contain any erroneous samples",
-            id="erroneous_samples_reported_before_multiple_interpretations",
+            {"erroneous_samples", "multiple_interpretations"},
+            id="erroneous_samples_and_multiple_interpretations",
         ),
     ],
 )
@@ -231,7 +231,7 @@ def test_run_clean_bad_cases(
     bad_length_samples: list[BadLengthSample],
     samples_with_invalid_bases: list[SampleWithInvalidBases],
     interpretations: list[Interpretation],
-    expected_error_message: str,
+    expected_error_codes: set[str],
 ):
     run: Run = Run(
         session=session,
@@ -255,8 +255,9 @@ def test_run_clean_bad_cases(
     for interpretation in interpretations:
         interpretation.run = run
         interpretation.save()
-    with pytest.raises(ValidationError, match=expected_error_message):
+    with pytest.raises(ValidationError) as excinfo:
         run.full_clean()
+        assert {e.code for e in excinfo.messages} == expected_error_codes
 
 
 @pytest.mark.parametrize(

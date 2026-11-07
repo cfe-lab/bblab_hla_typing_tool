@@ -60,10 +60,11 @@ hlaSocket.addEventListener(
 			if (refreshTimer) {
 				clearInterval(refreshTimer);
 			}
-			submitStatusDisplay.innerHTML = messageData["type"];
-			disableInputs();
+			submitStatusDisplay.innerHTML = (
+				`${messageData["type"]}  Check your inputs and resubmit your data.`
+			);
+			enableInputs();
 			disableCancelButton();
-			showNewAnalysisButton();
 		} else if (jobStatus == "job started") {
 			disableInputs();
 			enableCancelButton();

@@ -1,3 +1,4 @@
+import textwrap
 from collections.abc import Generator
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
@@ -618,10 +619,12 @@ async def test_receive_batch_or_single_sequence_run_contains_no_interpretations(
     response = await websocket_comm.receive_json_from()
     assert response == expected_response
 
-    bad_length_fasta = """\
->_
-GCTCCCACTCCATGAGGTATTTCTTCACATCCGTGTCCCGGCCCGGCCGCGGGGAGCCCCGCTTCATCGCCGTGGGCTACGTGGACGACACGCAGTTCGTGCGGTTCGACAGCGACGCCGCGAGCCAGAAGATGGAGCCGCGGGCGCCGTGGATAGAGCAGGAGGGGCCGGAGTATTGGGACCAGGAGACACGGAATATGAAGGCCCACTCACAGACTGACCGAGCGAACCTGGGGACCCTGCGCGGCTACTACAACCAGAGCGAGGACGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGTTCTCACACCATCCAGATAATGTATGGCTGCGACGTGGGGCCGGACGGGCGCTTCCTCCGCGGGTACCGGCAGGACGCCTACGACGGCAAGGATTACATCGCCCTGAACGAGGACCTGCGCTCTTGGACCGCGGCGGACATGGCAGCTCAGATCACCAAGCGCAAGTGGGAGGCGGTCCATGCGGCGGAGCAGCGGAGAGTCTACCTGGAGGGCCGGTGCGTGGACGGGCTCCGCAGATACCTGGAGAACGGGAAGGAGACGCTGCAGCGCACGG
-"""
+    bad_length_fasta = textwrap.dedent(
+        """\
+        >_
+        GCTCCCACTCCATGAGGTATTTCTTCACATCCGTGTCCCGGCCCGGCCGCGGGGAGCCCCGCTTCATCGCCGTGGGCTACGTGGACGACACGCAGTTCGTGCGGTTCGACAGCGACGCCGCGAGCCAGAAGATGGAGCCGCGGGCGCCGTGGATAGAGCAGGAGGGGCCGGAGTATTGGGACCAGGAGACACGGAATATGAAGGCCCACTCACAGACTGACCGAGCGAACCTGGGGACCCTGCGCGGCTACTACAACCAGAGCGAGGACGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGTTCTCACACCATCCAGATAATGTATGGCTGCGACGTGGGGCCGGACGGGCGCTTCCTCCGCGGGTACCGGCAGGACGCCTACGACGGCAAGGATTACATCGCCCTGAACGAGGACCTGCGCTCTTGGACCGCGGCGGACATGGCAGCTCAGATCACCAAGCGCAAGTGGGAGGCGGTCCATGCGGCGGAGCAGCGGAGAGTCTACCTGGAGGGCCGGTGCGTGGACGGGCTCCGCAGATACCTGGAGAACGGGAAGGAGACGCTGCAGCGCACGG
+        """
+    )
 
     # Submit a "start job" message:
     await websocket_comm.send_json_to(
@@ -829,7 +832,7 @@ async def test_receive_batch_or_single_sequence_run_with_finished_run(
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_create_run(
+async def test_create_run_batch_mode(
     websocket_comm: WebsocketCommunicator,
     channel_name: str,
     channel_layer,
@@ -842,30 +845,32 @@ async def test_create_run(
     # * "E5_exon2" will go unmatched
     # * "E7_exon3_short" goes unmatched
     # * "E8_exon2" has a bad base
-    input_fasta = f"""\
->E1_full_short
-{HLA_STANDARDS["B"].exon2[15:] + "A" * 241 + HLA_STANDARDS["B"].exon3[0:265]}
->E2_exon2_short
-{HLA_STANDARDS["B"].exon2[0:250]}
->E3_full
-{HLA_STANDARDS["B"].exon2[15:] + "A" * 241 + HLA_STANDARDS["B"].exon3}
->E2_exon3
-{HLA_STANDARDS["B"].exon3}
->E4_full
-{HLA_STANDARDS["B"].exon2 + "A" * 241 + HLA_STANDARDS["B"].exon3}
->E5_exon3
-{HLA_STANDARDS["B"].exon3[0:200]}
->E6_exon2
-{HLA_STANDARDS["B"].exon2}
->E5_exon2
-{HLA_STANDARDS["B"].exon2}
->E6_exon3
-{HLA_STANDARDS["B"].exon3}
->E7_exon3_short
-{"A" * 270}
->E8_exon2
-{"A" * 100 + "Z" + "A" * 169}
-"""
+    input_fasta = textwrap.dedent(
+        f"""\
+        >E1_full_short
+        {HLA_STANDARDS["B"].exon2[15:] + "A" * 241 + HLA_STANDARDS["B"].exon3[0:265]}
+        >E2_exon2_short
+        {HLA_STANDARDS["B"].exon2[0:250]}
+        >E3_full
+        {HLA_STANDARDS["B"].exon2[15:] + "A" * 241 + HLA_STANDARDS["B"].exon3}
+        >E2_exon3
+        {HLA_STANDARDS["B"].exon3}
+        >E4_full
+        {HLA_STANDARDS["B"].exon2 + "A" * 241 + HLA_STANDARDS["B"].exon3}
+        >E5_exon3
+        {HLA_STANDARDS["B"].exon3[0:200]}
+        >E6_exon2
+        {HLA_STANDARDS["B"].exon2}
+        >E5_exon2
+        {HLA_STANDARDS["B"].exon2}
+        >E6_exon3
+        {HLA_STANDARDS["B"].exon3}
+        >E7_exon3_short
+        {"A" * 270}
+        >E8_exon2
+        {"A" * 100 + "Z" + "A" * 169}
+        """
+    )
 
     async with _connect_to_websocket(websocket_comm, "no run found"):
         # Submit a "start job" message:
@@ -956,6 +961,185 @@ async def test_create_run(
         assert await websocket_comm.receive_json_from() == {
             "status": "batch interpretation running"
         }
+
+
+# These are test cases for the next two tests:
+single_sequence_mode_bad_cases_test_cases = [
+    pytest.param(
+        "B",
+        textwrap.dedent(
+            f"""\
+            >_exon2
+            {HLA_STANDARDS["B"].exon2}
+            """
+        ),
+        "Could not process an unmatched exon 2 sequence.",
+        id="unmatched_exon2",
+    ),
+    pytest.param(
+        "C",
+        textwrap.dedent(
+            f"""\
+            >_exon3
+            {HLA_STANDARDS["C"].exon3}
+            """
+        ),
+        "Could not process an unmatched exon 3 sequence.",
+        id="unmatched_exon3",
+    ),
+    pytest.param(
+        "A",
+        textwrap.dedent(
+            f"""\
+            >_
+            {HLA_STANDARDS["A"].exon2[0:200] + "A" * 241 + HLA_STANDARDS["A"].exon3}
+            """
+        ),
+        "Sequence has incorrect length.",
+        id="incorrect_length",
+    ),
+    pytest.param(
+        "B",
+        textwrap.dedent(
+            f"""\
+            >_exon2
+            {"A" * 100 + "Z" + "A" * 169}
+            >_exon3
+            {HLA_STANDARDS["B"].exon3}
+            """
+        ),
+        "Sequence contains invalid bases.",
+        id="invalid_bases_separate_exons",
+    ),
+    pytest.param(
+        "B",
+        textwrap.dedent(
+            f"""\
+            >_
+            {"A" * 100 + "Z" + "A" * 169 + "A" * 241 + HLA_STANDARDS["B"].exon3}
+            """
+        ),
+        "Sequence contains invalid bases.",
+        id="invalid_bases_full_sequence",
+    ),
+    pytest.param(
+        "B",
+        textwrap.dedent(
+            f"""\
+            >E1_exon2
+            {HLA_STANDARDS["B"].exon2}
+            >E1_exon3
+            {HLA_STANDARDS["B"].exon3}
+            >E2_exon2
+            {HLA_STANDARDS["B"].exon2}
+            >E2_exon3
+            {HLA_STANDARDS["B"].exon3}
+            """
+        ),
+        "Input contains too many samples.",
+        id="too_many_samples_separate_exons",
+    ),
+    pytest.param(
+        "A",
+        textwrap.dedent(
+            f"""\
+            >E1
+            {HLA_STANDARDS["A"].exon2 + "A" * 241 + HLA_STANDARDS["A"].exon3}
+            >E2
+            {HLA_STANDARDS["A"].exon2 + "A" * 241 + HLA_STANDARDS["A"].exon3}
+            """
+        ),
+        "Input contains too many samples.",
+        id="too_many_samples_full_sequences",
+    ),
+    pytest.param(
+        "B",
+        textwrap.dedent(
+            f"""\
+            >E1_exon2
+            {HLA_STANDARDS["B"].exon2}
+            >E1_exon3
+            {HLA_STANDARDS["B"].exon3}
+            >E2
+            {HLA_STANDARDS["B"].exon2 + "A" * 241 + HLA_STANDARDS["B"].exon3}
+            """
+        ),
+        "Input contains too many samples.",
+        id="too_many_samples_one_separate_exons_one_full",
+    ),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "locus, input_fasta, expected_error_message",
+    single_sequence_mode_bad_cases_test_cases,
+)
+async def test_create_run_single_sequence_mode_bad_cases(
+    websocket_comm: WebsocketCommunicator,
+    session_store,
+    locus: HLA_LOCUS,
+    input_fasta: str,
+    expected_error_message: str,
+    hla_allele_list: HLAAlleleList,
+):
+    async with _connect_to_websocket(websocket_comm, "no run found"):
+        # Submit a "start job" message:
+        await websocket_comm.send_json_to(
+            {
+                "instruction": "single_sequence",
+                "hla_allele_list_key": hla_allele_list.pk,
+                "locus": locus,
+                "mismatch_tolerance": 0,
+                "input_fasta": input_fasta,
+            }
+        )
+        assert await websocket_comm.receive_json_from() == {
+            "status": "single sequence input error",
+            "type": expected_error_message,
+        }
+
+        # Check that no run is created:
+        with pytest.raises(Run.DoesNotExist):
+            await Run.objects.aget(session=session_store.session_key)
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "locus, input_fasta, expected_error_message",
+    single_sequence_mode_bad_cases_test_cases,
+)
+async def test_create_run_single_sequence_mode_bad_cases_with_existing_complete_run(
+    websocket_comm: WebsocketCommunicator,
+    complete_run: Run,
+    session_store,
+    locus: HLA_LOCUS,
+    input_fasta: str,
+    expected_error_message: str,
+    hla_allele_list: HLAAlleleList,
+):
+    async with _connect_to_websocket(
+        websocket_comm, "single sequence interpretation complete"
+    ):
+        # Submit a "start job" message:
+        await websocket_comm.send_json_to(
+            {
+                "instruction": "single_sequence",
+                "hla_allele_list_key": hla_allele_list.pk,
+                "locus": locus,
+                "mismatch_tolerance": 0,
+                "input_fasta": input_fasta,
+            }
+        )
+        assert await websocket_comm.receive_json_from() == {
+            "status": "single sequence input error",
+            "type": expected_error_message,
+        }
+
+        # Check that the original run still exists:
+        assert await Run.objects.aget(session=session_store.session_key) == complete_run
 
 
 # Next, tests of the signals the consumer receives on the channel layer (rather
