@@ -32,7 +32,7 @@ from .serializers import (
             id="zero_length_sequence",
         ),
         pytest.param(
-            "A" * 270 + "T" * 100 + "G" * 276,
+            "A" * 270 + "T" * 10 + "G" * 276,
             pytest.raises(
                 ValueError, match="standard and sequence must be the same length"
             ),

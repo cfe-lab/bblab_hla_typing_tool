@@ -1363,84 +1363,99 @@ async def test_batch_run_no_problems(
     assert interp1_finished_event["index"] == 1
 
     # The second interpretation finds two matches and then finishes.
-    match1_found_event = await channel_layer.receive(channel_name)
-    assert match1_found_event["type"] == "websocket_controller_progress_reported"
-    assert match1_found_event["description"] == "matching allele pair found"
-    match2_found_event = await channel_layer.receive(channel_name)
-    assert match2_found_event["type"] == "websocket_controller_progress_reported"
-    assert match2_found_event["description"] == "matching allele pair found"
-    interp2_finished_event = await channel_layer.receive(channel_name)
-    assert interp2_finished_event["type"] == "websocket_controller_progress_reported"
-    assert interp2_finished_event["description"] == "interpretation finished"
-    assert interp2_finished_event["name"] == "Dummy interpretation 2"
-    assert interp2_finished_event["index"] == 2
+    pre_db_refresh_event = await channel_layer.receive(channel_name)
+    print(f"FOOOOOOO pre-db refresh: {pre_db_refresh_event}")
+    assert pre_db_refresh_event["type"] == "testing_output"
 
-    # Then the cancellation occurs and the worker should then exit:
-    await worker_comm.wait()
+    post_db_refresh_event = await channel_layer.receive(channel_name)
+    print(f"FOOOOOOO post-db refresh: {post_db_refresh_event}")
+    import time
 
-    expected_gms_calls = [
-        call(
-            (1,) * 270 + (4,) * 276,
-            mock_standards_values,
-            mismatch_threshold=5,
-        ),
-        call(
-            (1, 8) * 135 + (4, 2) * 138,
-            mock_standards_values,
-            mismatch_threshold=5,
-        ),
-    ]
-    assert (
-        mock_hla_algorithm_instance.get_matching_standards.call_args_list
-        == expected_gms_calls
-    )
+    time.sleep(5)
+    assert post_db_refresh_event["type"] == "testing_output FAIL HERE"
 
-    expected_css_calls = [
-        call(
-            mock_hla_algorithm_instance.get_matching_standards.return_value,
-            (1,) * 270 + (4,) * 276,
-            0,
-        ),
-        call(
-            mock_hla_algorithm_instance.get_matching_standards.return_value,
-            (1, 8) * 135 + (4, 2) * 138,
-            0,
-        ),
-    ]
-    assert (
-        mock_hla_algorithm_instance.combine_standards_stepper.call_args_list
-        == expected_css_calls
-    )
+    post_transaction_event = await channel_layer.receive(channel_name)
+    print(f"FOOOOOOO post-transaction event: {post_transaction_event}")
+    assert post_transaction_event["type"] == "testing_output FAIL HERE"
 
-    # The first interpretation completed without issue:
-    await interp_1.arefresh_from_db()
-    assert interp_1.status == Interpretation.COMPLETE
-    assert interp_1.start_time is not None
-    assert interp_1.end_time is not None
-    assert await interp_1.matching_allele_pairs.acount() == 1
-    await interp_1.matching_allele_pairs.aget(
-        allele_1=f"{locus}*100:01",
-        allele_2=f"{locus}*101:02",
-        sequence="A" * 100 + "C" + "A" * (169) + "G" * 276,
-    )
+    # match1_found_event = await channel_layer.receive(channel_name)
+    # assert match1_found_event["type"] == "websocket_controller_progress_reported"
+    # assert match1_found_event["description"] == "matching allele pair found"
+    # match2_found_event = await channel_layer.receive(channel_name)
+    # assert match2_found_event["type"] == "websocket_controller_progress_reported"
+    # assert match2_found_event["description"] == "matching allele pair found"
+    # interp2_finished_event = await channel_layer.receive(channel_name)
+    # assert interp2_finished_event["type"] == "websocket_controller_progress_reported"
+    # assert interp2_finished_event["description"] == "interpretation finished"
+    # assert interp2_finished_event["name"] == "Dummy interpretation 2"
+    # assert interp2_finished_event["index"] == 2
 
-    # The second also completed without issue:
-    await interp_2.arefresh_from_db()
-    assert interp_2.status == Interpretation.COMPLETE
-    assert interp_2.start_time is not None
-    assert interp_2.end_time is not None
-    assert await interp_2.matching_allele_pairs.acount() == 2
-    # Check that all the pairs we expect are there.
-    await interp_2.matching_allele_pairs.aget(
-        allele_1=f"{locus}*01:01",
-        allele_2=f"{locus}*02:02",
-        sequence="AT" * 100 + "CT" + "AT" * 134 + "GC" * 138,
-    )
-    await interp_2.matching_allele_pairs.aget(
-        allele_1=f"{locus}*03:01",
-        allele_2=f"{locus}*04:02",
-        sequence="AT" * 200 + "CT" + "AT" * 34 + "GC" * 138,
-    )
+    # # Then the cancellation occurs and the worker should then exit:
+    # await worker_comm.wait()
+
+    # expected_gms_calls = [
+    #     call(
+    #         (1,) * 270 + (4,) * 276,
+    #         mock_standards_values,
+    #         mismatch_threshold=5,
+    #     ),
+    #     call(
+    #         (1, 8) * 135 + (4, 2) * 138,
+    #         mock_standards_values,
+    #         mismatch_threshold=5,
+    #     ),
+    # ]
+    # assert (
+    #     mock_hla_algorithm_instance.get_matching_standards.call_args_list
+    #     == expected_gms_calls
+    # )
+
+    # expected_css_calls = [
+    #     call(
+    #         mock_hla_algorithm_instance.get_matching_standards.return_value,
+    #         (1,) * 270 + (4,) * 276,
+    #         0,
+    #     ),
+    #     call(
+    #         mock_hla_algorithm_instance.get_matching_standards.return_value,
+    #         (1, 8) * 135 + (4, 2) * 138,
+    #         0,
+    #     ),
+    # ]
+    # assert (
+    #     mock_hla_algorithm_instance.combine_standards_stepper.call_args_list
+    #     == expected_css_calls
+    # )
+
+    # # The first interpretation completed without issue:
+    # await interp_1.arefresh_from_db()
+    # assert interp_1.status == Interpretation.COMPLETE
+    # assert interp_1.start_time is not None
+    # assert interp_1.end_time is not None
+    # assert await interp_1.matching_allele_pairs.acount() == 1
+    # await interp_1.matching_allele_pairs.aget(
+    #     allele_1=f"{locus}*100:01",
+    #     allele_2=f"{locus}*101:02",
+    #     sequence="A" * 100 + "C" + "A" * (169) + "G" * 276,
+    # )
+
+    # # The second also completed without issue:
+    # await interp_2.arefresh_from_db()
+    # assert interp_2.status == Interpretation.COMPLETE
+    # assert interp_2.start_time is not None
+    # assert interp_2.end_time is not None
+    # assert await interp_2.matching_allele_pairs.acount() == 2
+    # # Check that all the pairs we expect are there.
+    # await interp_2.matching_allele_pairs.aget(
+    #     allele_1=f"{locus}*01:01",
+    #     allele_2=f"{locus}*02:02",
+    #     sequence="AT" * 100 + "CT" + "AT" * 134 + "GC" * 138,
+    # )
+    # await interp_2.matching_allele_pairs.aget(
+    #     allele_1=f"{locus}*03:01",
+    #     allele_2=f"{locus}*04:02",
+    #     sequence="AT" * 200 + "CT" + "AT" * 34 + "GC" * 138,
+    # )
 
 
 @pytest.mark.asyncio

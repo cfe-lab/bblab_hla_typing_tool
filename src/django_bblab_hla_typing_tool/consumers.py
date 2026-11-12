@@ -261,12 +261,13 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                                 "interpretations"
                             )
                         )
+                        if not self.run.is_complete() and not self.run.cancelled:
+                            run_cancelled = True
+                            self.run.cancelled = True
+                            self.run.save()
+
                     except Run.DoesNotExist:
                         pass
-                    if not self.run.is_complete() and not self.run.cancelled:
-                        run_cancelled = True
-                        self.run.cancelled = True
-                        self.run.save()
 
                 if run_cancelled:
                     async_to_sync(self.channel_layer.group_send)(
@@ -291,9 +292,11 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         mismatch_tolerance: int,
         input_fasta: str,
     ):
+        orig_run_id: Optional[int] = None
         try:
             with transaction.atomic():
                 if self.run is not None:
+                    orig_run_id = self.run.id
                     try:
                         self.run.refresh_from_db()
                         if not self.run.cancelled and not self.run.is_complete():
@@ -320,6 +323,11 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                     "type": str(e),
                 }
             )
+            # The database will have rolled back, but we need to make sure our
+            # working copy is restored.
+            if self.run is not None:
+                self.run.id = orig_run_id
+                self.run.refresh_from_db()
             return
 
         # If the run has any interpretations in it (i.e. it doesn't only
@@ -494,7 +502,22 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 # Note that there is a third possible result, which is that
                 # the interpretation was stopped; this will be dealt with by
                 # the next lines.
+                async_to_sync(self.channel_layer.group_send)(
+                    self.controllers_group_name,
+                    {
+                        "type": "testing_output",
+                        "description": "attempting to refresh the run from the DB",
+                    },
+                )
+
                 self.run.refresh_from_db()
+                async_to_sync(self.channel_layer.group_send)(
+                    self.controllers_group_name,
+                    {
+                        "type": "testing_output",
+                        "description": "refreshed the run from the DB",
+                    },
+                )
                 keep_processing = not self.run.cancelled
 
         except (
@@ -556,26 +579,60 @@ class HLAToolWorkerConsumer(SyncConsumer):
             )
         )
 
+        idx = 0
         for match_details in alg_stepper:
             worker_logger.debug(f"Interpretation {interpretation.pk}: match found.")
             with transaction.atomic():
+                worker_logger.debug(
+                    f"Interpretation {interpretation.pk}: refreshing from DB."
+                )
                 try:
                     interpretation.refresh_from_db()
                 except Interpretation.DoesNotExist:
+                    worker_logger.debug("Interpretation disappeared!  FIXME")
                     raise
 
-                interpretation.matching_allele_pairs.create(
-                    allele_1=match_details.allele_1,
-                    allele_2=match_details.allele_2,
-                    sequence=bin2nuc(match_details.standard_bin),
+                worker_logger.debug(
+                    f"Interpretation {interpretation.pk}: about to create DbMAP."
+                )
+                worker_logger.debug(f"Interpretation: {interpretation.__dict__}")
+                try:
+                    interpretation.matching_allele_pairs.create(
+                        allele_1=match_details.allele_1,
+                        allele_2=match_details.allele_2,
+                        sequence=bin2nuc(match_details.standard_bin),
+                    )
+                except Exception as e:
+                    worker_logger.debug(f"Exception caught: {e}")
+                    raise e
+                worker_logger.debug(
+                    f"Interpretation {interpretation.pk}: DbMAP created."
                 )
 
+            if idx == 1:
+                # FIXME this is testing stuff
+                async_to_sync(self.channel_layer.group_send)(
+                    self.controllers_group_name,
+                    {
+                        "type": "test_output",
+                        "description": f"interp {interpretation.pk} transaction done",
+                    },
+                )
+
+            idx += 1
+
+            worker_logger.debug(
+                f"FOOOOOO (interp {interpretation.pk} iteration) refreshing from DB"
+            )
             self.run.refresh_from_db()
             if self.run.cancelled:
                 interpretation.status = Interpretation.STOPPED
                 interpretation.end_time = datetime.now(tz=UTC)
                 interpretation.save()
                 return interpretation
+            worker_logger.debug(
+                f"FOOOOOO (interp {interpretation.pk} iteration) run wasn't cancelled, about to signal back about a match"
+            )
 
             # Signal back to the controllers that we've got a result:
             async_to_sync(self.channel_layer.group_send)(

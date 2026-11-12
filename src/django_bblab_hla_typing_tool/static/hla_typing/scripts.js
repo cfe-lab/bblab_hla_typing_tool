@@ -752,7 +752,7 @@ function toggleInputType(inputType) {
 	const single = document.getElementById("single_mode_single");
 	const linked = document.getElementById("single_mode_linked");
 
-	if (type == "linked") {
+	if (inputType == "linked") {
 		linked.className = "";
 		single.className = "hidden";
 	} else {

@@ -1142,6 +1142,62 @@ async def test_create_run_single_sequence_mode_bad_cases_with_existing_complete_
         assert await Run.objects.aget(session=session_store.session_key) == complete_run
 
 
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("locus", ["A", "B", "C"])
+@pytest.mark.parametrize("mode", ["batch", "single_sequence"])
+async def test_create_run_single_sequence_mode_existing_run_properly_restored_after_bad_input(
+    websocket_comm: WebsocketCommunicator,
+    complete_run: Run,
+    session_store,
+    hla_allele_list: HLAAlleleList,
+    channel_name: str,
+    channel_layer,
+    locus: HLA_LOCUS,
+    mode: JOB_INSTRUCTION_TYPE,
+):
+    """
+    Check that the Consumer's `self.run` is properly restored after a bad input.
+    """
+    async with _connect_to_websocket(
+        websocket_comm, "single sequence interpretation complete"
+    ):
+        # Submit a "start job" message:
+        await websocket_comm.send_json_to(
+            {
+                "instruction": "single_sequence",
+                "hla_allele_list_key": hla_allele_list.pk,
+                "locus": locus,
+                "mismatch_tolerance": 0,
+                "input_fasta": ">E1\nAAAA",  # bad length input
+            }
+        )
+        assert await websocket_comm.receive_json_from() == {
+            "status": "single sequence input error",
+            "type": "Sequence has incorrect length.",
+        }
+
+        # Check that the original run still exists:
+        assert await Run.objects.aget(session=session_store.session_key) == complete_run
+
+        # Now try again with a good input.  If the Consumer's `self.run` is not
+        # properly restored after the bad input, this would fail:
+        await _trigger_run(mode, hla_allele_list, websocket_comm)
+        await _run_triggered_helper(
+            session_store.session_key,
+            mode,
+            websocket_comm,
+            hla_allele_list,
+            channel_name,
+            channel_layer,
+        )
+
+        # The original run should be gone now:
+        # Check that the existing run is gone:
+        with pytest.raises(Run.DoesNotExist):
+            await complete_run.arefresh_from_db()
+
+
 # Next, tests of the signals the consumer receives on the channel layer (rather
 # than from the websocket).  In these tests, note the use of `send_input`
 # rather than `send_to` or `send_json_to`.

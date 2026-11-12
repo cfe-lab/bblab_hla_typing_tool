@@ -1,9 +1,22 @@
+import os
+
 from .settings import *
 
+# DATABASES = {
+#     "default": {
+#         "ENGINE": "django.db.backends.sqlite3",
+#         "NAME": BASE_DIR / "db.sqlite3",
+#     }
+# }
+# FIXME this is absolutely a bad idea
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "ENGINE": "django.db.backends.mysql",
+        "NAME": os.environ.get("BBLAB_DB_NAME", "bblab_django"),
+        "USER": "root",
+        "PASSWORD": "db_root_password",
+        "HOST": os.environ.get("BBLAB_DB_HOST", "db"),
+        "PORT": "",
     }
 }
 
