@@ -61,7 +61,13 @@ class Run(models.Model):
     hla_allele_list = models.ForeignKey(HLAAlleleList, on_delete=models.CASCADE)
     cancelled = models.BooleanField(null=False, default=False)
 
+    # FIXME we need to do a migration
+    failed = models.BooleanField(null=False, default=False)
+    failure_reason = models.CharField(max_length=2000, default="", blank=True)
+
     def is_complete(self) -> bool:
+        if self.failed:
+            return True
         return all(
             interp.status
             in (
@@ -110,6 +116,8 @@ class Run(models.Model):
             raise errors[0]
         elif len(errors) > 1:
             raise ValidationError(errors)
+
+        # FIXME add something about failure_reason being blank if failed is True?
 
 
 class UnmatchedExon2(models.Model):

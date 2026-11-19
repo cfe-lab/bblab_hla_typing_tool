@@ -1,0 +1,34 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+
+        {
+            "name": "Python Debugger: Django webserver",
+            "type": "debugpy",
+            "request": "launch",
+            "args": [
+                "runserver"
+            ],
+            "django": true,
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "autoStartBrowser": false,
+            "program": "${workspaceFolder}/basic_project/manage.py"
+        },
+        {
+            "name": "Python Debugger: Django worker",
+            "type": "debugpy",
+            "request": "launch",
+            "args": [
+                "runworker",
+                "hla_worker"
+            ],
+            "django": true,
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "autoStartBrowser": false,
+            "program": "${workspaceFolder}/basic_project/manage.py"
+        },
+    ]
+}

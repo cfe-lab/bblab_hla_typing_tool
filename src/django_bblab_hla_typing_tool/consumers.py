@@ -373,6 +373,12 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         """
         self.get_run_and_report_status()
 
+    def websocket_controller_worker_failure(self, event):
+        """
+        The worker reports a failure.
+        """
+        self.send_json({"status": "job failed"})
+
     def get_run_and_report_status(self):
         """
         Attach to the existing run if applicable and report its status.
@@ -431,10 +437,12 @@ class StartRunEvent(BaseModel):
 
 class HLAToolWorkerConsumer(SyncConsumer):
     def worker_process_run(self, event) -> None:
-        params: StartRunEvent = StartRunEvent.model_validate(event)
-
-        worker_logger.info(f"Worker {self.channel_name} taking on run {params.run_id}")
         try:
+            params: StartRunEvent = StartRunEvent.model_validate(event)
+            worker_logger.info(
+                f"Worker {self.channel_name} taking on run {params.run_id}"
+            )
+
             self.run: Run = Run.objects.get(pk=params.run_id)
             self.run.worker_channel_name = self.channel_name
             self.run.save()
@@ -502,22 +510,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 # Note that there is a third possible result, which is that
                 # the interpretation was stopped; this will be dealt with by
                 # the next lines.
-                async_to_sync(self.channel_layer.group_send)(
-                    self.controllers_group_name,
-                    {
-                        "type": "testing_output",
-                        "description": "attempting to refresh the run from the DB",
-                    },
-                )
-
                 self.run.refresh_from_db()
-                async_to_sync(self.channel_layer.group_send)(
-                    self.controllers_group_name,
-                    {
-                        "type": "testing_output",
-                        "description": "refreshed the run from the DB",
-                    },
-                )
                 keep_processing = not self.run.cancelled
 
         except (
@@ -535,6 +528,25 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 self.controllers_group_name,
                 {"type": "run_disappeared"},
             )
+        except Exception as e:
+            # This is one of the few times this isn't considered bad practice,
+            # according to the Python style guides.
+            worker_logger.exception(
+                f"Run {params.run_id}: an unexpected error occurred."
+            )
+            self.run.failed = True
+            self.run.failure_reason = str(e)
+            self.run.save()
+
+            async_to_sync(self.channel_layer.group_send)(
+                self.controllers_group_name,
+                {
+                    "type": "websocket_controller_worker_failure",
+                    "failure_reason": str(e),
+                },
+            )
+
+            raise e
 
     def perform_interpretation(self, interpretation: Interpretation) -> Interpretation:
         """
@@ -544,107 +556,78 @@ class HLAToolWorkerConsumer(SyncConsumer):
         Alternately, it could raise Interpretation.DoesNotExist or
         Run.DoesNotExist, which must be handled by the caller.
         """
-        interpretation.status = Interpretation.RUNNING
-        interpretation.start_time = datetime.now(tz=UTC)
-        interpretation.save()
-
-        locus: HLA_LOCUS = cast(HLA_LOCUS, interpretation.run.locus)
-        sequence: HLASequence = HLASequence(
-            two=nuc2bin(interpretation.exon2),
-            intron=nuc2bin(interpretation.intron),
-            three=nuc2bin(interpretation.exon3),
-            name=interpretation.name,
-            locus=locus,
-        )
-
-        matching_standards: list[HLAStandardMatch] = (
-            self.hla_alg.get_matching_standards(
-                sequence.sequence_for_interpretation,
-                self.hla_alg.hla_standards[locus].values(),
-                mismatch_threshold=5,  # FIXME do we want this to be configurable?
-            )
-        )
-        # If there are no matching standards, finish the interpretation.
-        if len(matching_standards) == 0:
-            interpretation.status = Interpretation.NO_MATCHING_STANDARDS
-            interpretation.end_time = datetime.now(tz=UTC)
+        try:
+            interpretation.status = Interpretation.RUNNING
+            interpretation.start_time = datetime.now(tz=UTC)
             interpretation.save()
-            return interpretation
 
-        alg_stepper: Generator[MatchingAllelePair, None, None] = (
-            self.hla_alg.combine_standards_stepper(
-                matching_standards,
-                sequence.sequence_for_interpretation,
-                interpretation.mismatch_tolerance,
+            locus: HLA_LOCUS = cast(HLA_LOCUS, interpretation.run.locus)
+            sequence: HLASequence = HLASequence(
+                two=nuc2bin(interpretation.exon2),
+                intron=nuc2bin(interpretation.intron),
+                three=nuc2bin(interpretation.exon3),
+                name=interpretation.name,
+                locus=locus,
             )
-        )
 
-        idx = 0
-        for match_details in alg_stepper:
-            worker_logger.debug(f"Interpretation {interpretation.pk}: match found.")
-            with transaction.atomic():
-                worker_logger.debug(
-                    f"Interpretation {interpretation.pk}: refreshing from DB."
+            matching_standards: list[HLAStandardMatch] = (
+                self.hla_alg.get_matching_standards(
+                    sequence.sequence_for_interpretation,
+                    self.hla_alg.hla_standards[locus].values(),
+                    mismatch_threshold=5,  # FIXME do we want this to be configurable?
                 )
-                try:
+            )
+            # If there are no matching standards, finish the interpretation.
+            if len(matching_standards) == 0:
+                interpretation.status = Interpretation.NO_MATCHING_STANDARDS
+                interpretation.end_time = datetime.now(tz=UTC)
+                interpretation.save()
+                return interpretation
+
+            alg_stepper: Generator[MatchingAllelePair, None, None] = (
+                self.hla_alg.combine_standards_stepper(
+                    matching_standards,
+                    sequence.sequence_for_interpretation,
+                    interpretation.mismatch_tolerance,
+                )
+            )
+
+            for match_details in alg_stepper:
+                worker_logger.debug(f"Interpretation {interpretation.pk}: match found.")
+                with transaction.atomic():
                     interpretation.refresh_from_db()
-                except Interpretation.DoesNotExist:
-                    worker_logger.debug("Interpretation disappeared!  FIXME")
-                    raise
-
-                worker_logger.debug(
-                    f"Interpretation {interpretation.pk}: about to create DbMAP."
-                )
-                worker_logger.debug(f"Interpretation: {interpretation.__dict__}")
-                try:
                     interpretation.matching_allele_pairs.create(
                         allele_1=match_details.allele_1,
                         allele_2=match_details.allele_2,
                         sequence=bin2nuc(match_details.standard_bin),
                     )
-                except Exception as e:
-                    worker_logger.debug(f"Exception caught: {e}")
-                    raise e
-                worker_logger.debug(
-                    f"Interpretation {interpretation.pk}: DbMAP created."
-                )
 
-            if idx == 1:
-                # FIXME this is testing stuff
+                self.run.refresh_from_db()
+                if self.run.cancelled:
+                    interpretation.status = Interpretation.STOPPED
+                    interpretation.end_time = datetime.now(tz=UTC)
+                    interpretation.save()
+                    return interpretation
+
+                # Signal back to the controllers that we've got a result:
                 async_to_sync(self.channel_layer.group_send)(
                     self.controllers_group_name,
                     {
-                        "type": "test_output",
-                        "description": f"interp {interpretation.pk} transaction done",
+                        "type": "websocket_controller_progress_reported",
+                        "description": "matching allele pair found",
                     },
                 )
 
-            idx += 1
-
-            worker_logger.debug(
-                f"FOOOOOO (interp {interpretation.pk} iteration) refreshing from DB"
+            # Job is actually finished; do the bookkeeping.
+            interpretation.status = Interpretation.COMPLETE
+            interpretation.end_time = datetime.now(tz=UTC)
+            interpretation.save()
+            return interpretation
+        except Exception as e:
+            # As above, this is a case where this isn't bad practice:
+            interpretation.status = Interpretation.FAILED
+            interpretation.end_time = datetime.now(tz=UTC)
+            worker_logger.exception(
+                f"Interpretation {interpretation.pk}: an unexpected error occurred."
             )
-            self.run.refresh_from_db()
-            if self.run.cancelled:
-                interpretation.status = Interpretation.STOPPED
-                interpretation.end_time = datetime.now(tz=UTC)
-                interpretation.save()
-                return interpretation
-            worker_logger.debug(
-                f"FOOOOOO (interp {interpretation.pk} iteration) run wasn't cancelled, about to signal back about a match"
-            )
-
-            # Signal back to the controllers that we've got a result:
-            async_to_sync(self.channel_layer.group_send)(
-                self.controllers_group_name,
-                {
-                    "type": "websocket_controller_progress_reported",
-                    "description": "matching allele pair found",
-                },
-            )
-
-        # Job is actually finished; do the bookkeeping.
-        interpretation.status = Interpretation.COMPLETE
-        interpretation.end_time = datetime.now(tz=UTC)
-        interpretation.save()
-        return interpretation
+            raise e

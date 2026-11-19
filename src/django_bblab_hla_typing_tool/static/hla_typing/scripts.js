@@ -88,8 +88,12 @@ hlaSocket.addEventListener(
 			}
 
 			refreshAnalysis();
+		} else if (jobStatus == "job failed") {
+			// FIXME flesh out what happens on "failed".
+			// FIXME November 18: finally time to do this
+
 		}
-		// FIXME flesh out what happens on "failed".
+
 	}
 );
 
