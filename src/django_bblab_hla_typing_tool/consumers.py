@@ -367,17 +367,12 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         This may be:
         - a run has started;
         - a matching allele pair was found;
-        - the interpretation has completed; or
+        - the interpretation has completed;
+        - the run has disappeared; or
         - a failure.
         Details will be fetched from the database.
         """
         self.get_run_and_report_status()
-
-    def websocket_controller_worker_failure(self, event):
-        """
-        The worker reports a failure.
-        """
-        self.send_json({"status": "job failed"})
 
     def get_run_and_report_status(self):
         """
@@ -400,6 +395,9 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                 self.run = None
                 self.send_json({"status": "run deleted"})
                 return
+
+        if self.run.failed:
+            self.send_json({"status": "run failed"})
 
         if self.run.cancelled:
             self.send_json({"status": "run cancelled"})
@@ -526,7 +524,10 @@ class HLAToolWorkerConsumer(SyncConsumer):
             self.run = None
             async_to_sync(self.channel_layer.group_send)(
                 self.controllers_group_name,
-                {"type": "run_disappeared"},
+                {
+                    "type": "websocket_controller_progress_reported",
+                    "description": "run disappeared",
+                },
             )
         except Exception as e:
             # This is one of the few times this isn't considered bad practice,
@@ -541,8 +542,8 @@ class HLAToolWorkerConsumer(SyncConsumer):
             async_to_sync(self.channel_layer.group_send)(
                 self.controllers_group_name,
                 {
-                    "type": "websocket_controller_worker_failure",
-                    "failure_reason": str(e),
+                    "type": "websocket_controller_progress_reported",
+                    "description": "worker failure",
                 },
             )
 
@@ -554,7 +555,9 @@ class HLAToolWorkerConsumer(SyncConsumer):
 
         Returns the input, freshly updated and saved with the result.
         Alternately, it could raise Interpretation.DoesNotExist or
-        Run.DoesNotExist, which must be handled by the caller.
+        Run.DoesNotExist, which must be handled by the caller.  If other
+        unexpected exceptions occur, the interpretation will be marked as
+        failed and the error propagated to the caller.
         """
         try:
             interpretation.status = Interpretation.RUNNING
@@ -623,6 +626,16 @@ class HLAToolWorkerConsumer(SyncConsumer):
             interpretation.end_time = datetime.now(tz=UTC)
             interpretation.save()
             return interpretation
+
+        except (
+            Run.DoesNotExist,
+            Interpretation.DoesNotExist,
+            DbMatchingAllelePair.DoesNotExist,
+        ):
+            # The run and/or session is gone; we propagate upward but don't mark
+            # the interpretation as failed (it's not there anymore):
+            raise
+
         except Exception as e:
             # As above, this is a case where this isn't bad practice:
             interpretation.status = Interpretation.FAILED

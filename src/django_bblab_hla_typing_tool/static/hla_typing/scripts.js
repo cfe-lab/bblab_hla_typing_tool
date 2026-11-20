@@ -11,6 +11,28 @@ const hlaSocket = new WebSocket(
 	`ws://${window.location.host}/ws/hla/`
 );
 
+
+const defaultMessageToUser = (
+	"An unexpected error occurred during processing.  Please reload the " +
+	"page and try again.  If this problem persists, contact the website " +
+	"administrator."
+)
+function showFailure(message_to_user = defaultMessageToUser) {
+	// Don't clear anything that's already showing, but disable all inputs,
+	// stop the auto-refreshing, and inform the user of the failure.
+	if (refreshTimer) {
+		clearInterval(refreshTimer);
+	}
+	disableTabs();
+	disableInputs();
+	disableCancelButton();
+	hideNewAnalysisButton();
+
+	const submitStatusDisplay = document.getElementById("submit_status");
+	submitStatusDisplay.innerHTML = message_to_user;
+}
+
+
 // Suggested by Google AI (ew):
 hlaSocket.addEventListener(
 	"close",
@@ -19,15 +41,11 @@ hlaSocket.addEventListener(
 		// Common Codes:
 		// 1006 = Abnormal closure (Handshake failed or Python crashed)
 		// 4000+ = App-specific custom closures
-		disableTabs();
-		disableInputs();
-		disableCancelButton();
-		hideNewAnalysisButton();
-		const formErrors = document.getElementById("form_errors");
-		formErrors.innerHTML = (
+
+		showFailure(
 			"A display error unexpectedly occurred (running analyses should " +
 			"not be affected).  Please reload the page."
-		);
+		)
 	}
 )
 
@@ -76,6 +94,7 @@ hlaSocket.addEventListener(
 			|| jobStatus == "single sequence interpretation failed"
 			|| jobStatus == "batch interpretation running"
 			|| jobStatus == "batch interpretation complete"
+			|| jobStatus == "run failed"
 		) {
 			if (refreshTimer) {
 				clearInterval(refreshTimer);
@@ -88,12 +107,7 @@ hlaSocket.addEventListener(
 			}
 
 			refreshAnalysis();
-		} else if (jobStatus == "job failed") {
-			// FIXME flesh out what happens on "failed".
-			// FIXME November 18: finally time to do this
-
 		}
-
 	}
 );
 
@@ -324,6 +338,9 @@ async function refreshBatchAnalysis(batchAnalysisData) {
 	);
 
 	var statusMessage = `Analysis running (last updated ${new Date(Date.now())})....`;
+	if (batchAnalysisData["failed"]) {
+
+	}
 	if (batchCompleted) {
 		statusMessage = "Analysis completed.";
 		if (batchNonTrivial) {

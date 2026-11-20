@@ -334,6 +334,7 @@ class RunSerializer(ModelSerializer):
             "unmatched_exon3s",
             "bad_length_samples",
             "samples_with_invalid_bases",
-            # "extra_samples",
             "interpretations",
+            "failed",
+            "failure_reason",
         ]

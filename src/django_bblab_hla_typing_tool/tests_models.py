@@ -41,7 +41,7 @@ INTERPRETATION_STATUS = Literal[
 @pytest.mark.parametrize(
     (
         "mode, locus, unmatched_exon2s, unmatched_exon3s, bad_length_samples, "
-        "samples_with_invalid_bases, interpretations"
+        "samples_with_invalid_bases, interpretations, failed, failure_reason"
     ),
     [
         pytest.param(
@@ -59,6 +59,8 @@ INTERPRETATION_STATUS = Literal[
                     exon3="G" * 276,
                 )
             ],
+            False,
+            "",
             id="batch_mode_doesnt_check",
         ),
         pytest.param(
@@ -76,6 +78,8 @@ INTERPRETATION_STATUS = Literal[
                     exon3="G" * 276,
                 )
             ],
+            False,
+            "",
             id="single_sequence_mode_with_interpretation",
         ),
         pytest.param(
@@ -86,7 +90,52 @@ INTERPRETATION_STATUS = Literal[
             [],
             [],
             [],
+            False,
+            "",
             id="single_sequence_mode_without_interpretation",
+        ),
+        pytest.param(
+            "batch",
+            "A",
+            [],
+            [],
+            [],
+            [],
+            [],
+            True,
+            "foo bar baz",
+            id="batch_mode_failed_no_other_issues",
+        ),
+        pytest.param(
+            "batch",
+            "B",
+            [UnmatchedExon2(name="E1_exon2")],
+            [UnmatchedExon3(name="E2_exon3"), UnmatchedExon3(name="E3_exon3")],
+            [BadLengthSample(name="E1_exon3", sequence_length=200)],
+            [SampleWithInvalidBases(name="E2_exon2")],
+            [
+                Interpretation(
+                    index=0,
+                    name="E4",
+                    exon2="A" * 270,
+                    exon3="G" * 276,
+                )
+            ],
+            True,
+            "foo bar baz",
+            id="batch_mode_failed_with_other_redundant_issues",
+        ),
+        pytest.param(
+            "single_sequence",
+            "A",
+            [],
+            [],
+            [],
+            [],
+            [],
+            True,
+            "foo bar baz",
+            id="single_sequence_mode_failed_properly",
         ),
     ],
 )
@@ -101,12 +150,16 @@ def test_run_clean_good_cases(
     bad_length_samples: list[BadLengthSample],
     samples_with_invalid_bases: list[SampleWithInvalidBases],
     interpretations: list[Interpretation],
+    failed: bool,
+    failure_reason: str,
 ):
     run: Run = Run(
         session=session,
         mode=mode,
         locus=locus,
         hla_allele_list=hla_allele_list,
+        failed=failed,
+        failure_reason=failure_reason,
     )
     run.save()
     for unmatched_exon2 in unmatched_exon2s:
@@ -130,7 +183,8 @@ def test_run_clean_good_cases(
 @pytest.mark.parametrize(
     (
         "locus, unmatched_exon2s, unmatched_exon3s, bad_length_samples, "
-        "samples_with_invalid_bases, interpretations, expected_error_codes"
+        "samples_with_invalid_bases, interpretations, failed, failure_reason, "
+        "expected_error_codes"
     ),
     [
         pytest.param(
@@ -140,6 +194,8 @@ def test_run_clean_good_cases(
             [],
             [],
             [],
+            False,
+            "",
             {"erroneous_samples"},
             id="unmatched_exon2",
         ),
@@ -150,6 +206,8 @@ def test_run_clean_good_cases(
             [],
             [],
             [],
+            False,
+            "",
             {"erroneous_samples"},
             id="unmatched_exon3",
         ),
@@ -160,6 +218,8 @@ def test_run_clean_good_cases(
             [BadLengthSample(name="E3", sequence_length=200)],
             [],
             [],
+            False,
+            "",
             {"erroneous_samples"},
             id="bad_length_sample",
         ),
@@ -170,6 +230,8 @@ def test_run_clean_good_cases(
             [],
             [SampleWithInvalidBases(name="E4")],
             [],
+            False,
+            "",
             {"erroneous_samples"},
             id="sample_with_invalid_bases",
         ),
@@ -198,6 +260,18 @@ def test_run_clean_good_cases(
         ),
         pytest.param(
             "C",
+            [],
+            [],
+            [],
+            [],
+            [],
+            True,
+            "",
+            {"failed_without_reason"},
+            id="failed_without_reason",
+        ),
+        pytest.param(
+            "C",
             [UnmatchedExon2(name="E1_exon2")],
             [UnmatchedExon3(name="E2_exon3"), UnmatchedExon3(name="E3_exon3")],
             [BadLengthSample(name="E1_exon3", sequence_length=200)],
@@ -216,8 +290,10 @@ def test_run_clean_good_cases(
                     exon3="C" * 276,
                 ),
             ],
-            {"erroneous_samples", "multiple_interpretations"},
-            id="erroneous_samples_and_multiple_interpretations",
+            True,
+            "",
+            {"erroneous_samples", "multiple_interpretations", "failed_without_reason"},
+            id="erroneous_samples_and_multiple_interpretations_and_failed_without_reason",
         ),
     ],
 )
@@ -231,6 +307,8 @@ def test_run_clean_bad_cases(
     bad_length_samples: list[BadLengthSample],
     samples_with_invalid_bases: list[SampleWithInvalidBases],
     interpretations: list[Interpretation],
+    failed: bool,
+    failure_reason: str,
     expected_error_codes: set[str],
 ):
     run: Run = Run(
@@ -238,6 +316,8 @@ def test_run_clean_bad_cases(
         mode="single_sequence",
         locus=locus,
         hla_allele_list=hla_allele_list,
+        failed=failed,
+        failure_reason=failure_reason,
     )
     run.save()
     for unmatched_exon2 in unmatched_exon2s:
@@ -302,7 +382,7 @@ def test_run_clean_bad_cases(
         ),
     ],
 )
-def test_run_is_complete(
+def test_run_is_complete_not_failed(
     db,
     session,
     hla_allele_list,
@@ -343,6 +423,22 @@ def test_run_is_complete(
         )
 
     assert run.is_complete() == expected_result
+
+
+def test_run_is_complete_failed(
+    db,
+    session,
+    hla_allele_list,
+):
+    run: Run = Run(
+        session=session,
+        mode="batch",
+        locus="B",
+        hla_allele_list=hla_allele_list,
+        failed=True,
+        failure_reason="foo bar baz",
+    )
+    assert run.is_complete()
 
 
 @pytest.mark.parametrize(

@@ -61,7 +61,6 @@ class Run(models.Model):
     hla_allele_list = models.ForeignKey(HLAAlleleList, on_delete=models.CASCADE)
     cancelled = models.BooleanField(null=False, default=False)
 
-    # FIXME we need to do a migration
     failed = models.BooleanField(null=False, default=False)
     failure_reason = models.CharField(max_length=2000, default="", blank=True)
 
@@ -80,44 +79,47 @@ class Run(models.Model):
         )
 
     def clean(self):
-        if self.mode != self.SINGLE_SEQUENCE:
-            return
-
         errors: list[ValidationError] = []
 
-        for error_mgr in (
-            self.unmatched_exon2s,
-            self.unmatched_exon3s,
-            self.bad_length_samples,
-            self.samples_with_invalid_bases,
-        ):
-            if error_mgr.count() > 0:
+        if self.failed and self.failure_reason == "":
+            errors.append(
+                ValidationError(
+                    _("Failed run should have a failure reason"),
+                    code="failed_without_reason",
+                )
+            )
+
+        if self.mode == self.SINGLE_SEQUENCE:
+            for error_mgr in (
+                self.unmatched_exon2s,
+                self.unmatched_exon3s,
+                self.bad_length_samples,
+                self.samples_with_invalid_bases,
+            ):
+                if error_mgr.count() > 0:
+                    errors.append(
+                        ValidationError(
+                            _(
+                                "Single sequence Run should not contain any erroneous samples"
+                            ),
+                            code="erroneous_samples",
+                        )
+                    )
+
+            if self.interpretations.count() > 1:
                 errors.append(
                     ValidationError(
                         _(
-                            "Single sequence Run should not contain any erroneous samples"
+                            "Single sequence Run should not contain multiple Interpretations"
                         ),
-                        code="erroneous_samples",
+                        code="multiple_interpretations",
                     )
                 )
-            pass
-
-        if self.interpretations.count() > 1:
-            errors.append(
-                ValidationError(
-                    _(
-                        "Single sequence Run should not contain multiple Interpretations"
-                    ),
-                    code="multiple_interpretations",
-                )
-            )
 
         if len(errors) == 1:
             raise errors[0]
         elif len(errors) > 1:
             raise ValidationError(errors)
-
-        # FIXME add something about failure_reason being blank if failed is True?
 
 
 class UnmatchedExon2(models.Model):

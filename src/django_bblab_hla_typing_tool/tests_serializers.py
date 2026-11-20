@@ -1358,8 +1358,6 @@ def test_interpretation_serializer_get_combined_matches(
             assert result_entry["mismatch_count"] == len(
                 expected_result_entry["mismatches"]
             )
-            print(f"FOOOOOO {expected_result_entry['matches']}")
-            print(f"BAAAAAR {result_entry['matches']}")
             for expected_match, match in zip(
                 expected_result_entry["matches"], result_entry["matches"], strict=True
             ):
