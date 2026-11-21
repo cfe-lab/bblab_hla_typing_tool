@@ -2,6 +2,7 @@ import textwrap
 from collections.abc import Generator
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
+from typing import Literal
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -324,6 +325,22 @@ async def test_connect_single_sequence_run_with_no_interpretation(
     async with _connect_to_websocket(
         websocket_comm, "single sequence interpretation complete"
     ):
+        pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", [Run.BATCH, Run.SINGLE_SEQUENCE])
+async def test_connect_run_failed(
+    websocket_comm: WebsocketCommunicator,
+    single_sequence_run: Run,  # run with no interpretation
+    mode: Literal["batch", "single_sequence"],
+):
+    single_sequence_run.mode = mode
+    single_sequence_run.failed = True
+    single_sequence_run.failure_reason = "This is a test"
+    await single_sequence_run.asave()
+    async with _connect_to_websocket(websocket_comm, "run failed"):
         pass
 
 

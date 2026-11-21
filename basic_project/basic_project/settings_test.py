@@ -14,7 +14,7 @@ DATABASES = {
         "ENGINE": "django.db.backends.mysql",
         "NAME": os.environ.get("BBLAB_DB_NAME", "bblab_django"),
         "USER": "root",
-        "PASSWORD": "db_root_password",
+        "PASSWORD": "bblab_db_root_password",
         "HOST": os.environ.get("BBLAB_DB_HOST", "db"),
         "PORT": "",
     }

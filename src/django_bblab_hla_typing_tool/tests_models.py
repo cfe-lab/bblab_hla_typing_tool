@@ -255,6 +255,8 @@ def test_run_clean_good_cases(
                     exon3="C" * 276,
                 ),
             ],
+            False,
+            "",
             {"multiple_interpretations"},
             id="multiple_interpretations",
         ),

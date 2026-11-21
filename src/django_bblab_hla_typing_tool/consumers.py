@@ -398,6 +398,7 @@ class HLAToolConsumer(JsonWebsocketConsumer):
 
         if self.run.failed:
             self.send_json({"status": "run failed"})
+            return
 
         if self.run.cancelled:
             self.send_json({"status": "run cancelled"})
@@ -533,11 +534,14 @@ class HLAToolWorkerConsumer(SyncConsumer):
             # This is one of the few times this isn't considered bad practice,
             # according to the Python style guides.
             worker_logger.exception(
-                f"Run {params.run_id}: an unexpected error occurred."
+                f"Worker {self.channel_name}: an unexpected error occurred."
             )
-            self.run.failed = True
-            self.run.failure_reason = str(e)
-            self.run.save()
+            try:
+                self.run.failed = True
+                self.run.failure_reason = str(e)
+                self.run.save()
+            except AttributeError:
+                pass
 
             async_to_sync(self.channel_layer.group_send)(
                 self.controllers_group_name,
@@ -640,7 +644,9 @@ class HLAToolWorkerConsumer(SyncConsumer):
             # As above, this is a case where this isn't bad practice:
             interpretation.status = Interpretation.FAILED
             interpretation.end_time = datetime.now(tz=UTC)
+            interpretation.save()
             worker_logger.exception(
                 f"Interpretation {interpretation.pk}: an unexpected error occurred."
             )
+            # Propagate upwards and the calling method will deal with the rest.
             raise e

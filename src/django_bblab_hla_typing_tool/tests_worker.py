@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import MagicMock, call
 
+import pydantic
 import pytest
 import yaml
 from channels.layers import get_channel_layer
@@ -374,7 +375,8 @@ async def test_interpretation_deleted(
 
     # Then the deletion occurs:
     interp_dne_event = await channel_layer.receive(channel_name)
-    assert interp_dne_event["type"] == "run_disappeared"
+    assert interp_dne_event["type"] == "websocket_controller_progress_reported"
+    assert interp_dne_event["description"] == "run disappeared"
 
     # The worker should then exit:
     await worker_comm.wait()
@@ -390,6 +392,150 @@ async def test_interpretation_deleted(
         (1,) * 270 + (4,) * 276,
         0,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "iterations_before_failure",
+    [0, 1, 2, 5],
+)
+async def test_interpretation_failed(
+    db,
+    single_sequence_run: Run,
+    ssr_interp: Interpretation,  # needs to be here for setup purposes
+    mock_hla_algorithm_stuff: MockHLAStuff,
+    worker_comm: ApplicationCommunicator,
+    iterations_before_failure: int,
+):
+    channel_name: str = "testing_channel"
+    channel_layer = await prepared_channel_layer(
+        single_sequence_run.session.pk, channel_name
+    )
+
+    mock_hla_algorithm_instance = mock_hla_algorithm_stuff.instance
+    mock_b_standards_values = mock_hla_algorithm_stuff.standards_values["B"]
+
+    # Recall that mock_hla_algorithm_instance.get_matching_standards already
+    # has a sensible dummy return value for testing defined.
+
+    # We define a fake "stepper" which will raise an exception after the
+    # specified number of iterations.
+    def fake_stepper() -> Generator[MatchingAllelePair, None, None]:
+        for idx in range(iterations_before_failure):
+            yield MatchingAllelePair(
+                allele_1=f"B*{idx + 1}:01",
+                allele_2=f"B*{idx + 1}:02",
+                standard_bin=(1,) * idx + (2,) + (1,) * (269 - idx) + (4,) * 276,
+                mismatch_count=1,
+            )
+        raise RuntimeError("Testing exception handling")
+
+    mock_alg_stepper = MagicMock()
+    mock_hla_algorithm_instance.combine_standards_stepper.return_value = (
+        mock_alg_stepper
+    )
+    mock_alg_stepper.__iter__.return_value = fake_stepper()
+
+    # Kick off the run:
+    await worker_comm.send_input(
+        {
+            "type": "worker_process_run",
+            "run_id": single_sequence_run.id,
+        }
+    )
+
+    # First, we expect an acknowledgement that the run started:
+    start_event = await channel_layer.receive(channel_name)
+    assert start_event["type"] == "websocket_controller_worker_started_run"
+
+    # Iterations before the failure:
+    for _ in range(iterations_before_failure):
+        match_found_event = await channel_layer.receive(channel_name)
+        assert match_found_event["type"] == "websocket_controller_progress_reported"
+        assert match_found_event["description"] == "matching allele pair found"
+
+    # Then the failure occurs:
+    interp_dne_event = await channel_layer.receive(channel_name)
+    assert interp_dne_event["type"] == "websocket_controller_progress_reported"
+    assert interp_dne_event["description"] == "worker failure"
+
+    # The worker should then exit:
+    with pytest.raises(RuntimeError, match="Testing exception handling"):
+        await worker_comm.wait()
+
+    mock_hla_algorithm_instance.get_matching_standards.assert_called_once_with(
+        (1,) * 270 + (4,) * 276,
+        mock_b_standards_values,
+        mismatch_threshold=5,
+    )
+
+    mock_hla_algorithm_instance.combine_standards_stepper.assert_called_once_with(
+        mock_hla_algorithm_instance.get_matching_standards.return_value,
+        (1,) * 270 + (4,) * 276,
+        0,
+    )
+
+    await ssr_interp.arefresh_from_db()
+    assert ssr_interp.status == Interpretation.FAILED
+    assert ssr_interp.start_time is not None
+    assert ssr_interp.end_time is not None
+    assert await ssr_interp.matching_allele_pairs.acount() == iterations_before_failure
+
+    # Check that all the pairs we expect are there.
+    for idx in range(iterations_before_failure):
+        await ssr_interp.matching_allele_pairs.aget(
+            allele_1=f"B*{idx + 1}:01",
+            allele_2=f"B*{idx + 1}:02",
+            sequence="A" * idx + "C" + "A" * (269 - idx) + "G" * 276,
+        )
+
+    await single_sequence_run.arefresh_from_db()
+    assert single_sequence_run.failed
+    assert single_sequence_run.failure_reason == "Testing exception handling"
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_run_failed_not_during_interpretation(
+    db,
+    single_sequence_run: Run,
+    ssr_interp: Interpretation,  # needs to be here for setup purposes
+    mock_hla_algorithm_stuff: MockHLAStuff,
+    worker_comm: ApplicationCommunicator,
+):
+    channel_name: str = "testing_channel"
+    channel_layer = await prepared_channel_layer(
+        single_sequence_run.session.pk, channel_name
+    )
+
+    # Kick off the run:
+    await worker_comm.send_input(
+        {
+            "type": "worker_process_run",
+            "run_id": "this should be an int and causes a failure",
+        }
+    )
+
+    # # We expect a failure right away:
+    # bad_input_event = await channel_layer.receive(channel_name)
+    # assert bad_input_event["type"] == "websocket_controller_progress_reported"
+    # assert bad_input_event["description"] == "worker failure"
+
+    # The worker should then exit:
+    with pytest.raises(pydantic.ValidationError):
+        await worker_comm.wait()
+
+    # # The interpretation should be untouched
+    # await ssr_interp.arefresh_from_db()
+    # assert ssr_interp.status == Interpretation.PENDING
+    # assert ssr_interp.start_time is None
+    # assert ssr_interp.end_time is None
+    # assert await ssr_interp.matching_allele_pairs.acount() == 0
+
+    # await single_sequence_run.arefresh_from_db()
+    # assert single_sequence_run.failed
+    # assert single_sequence_run.failure_reason == "FOOO get text here"
 
 
 @pytest.mark.asyncio
@@ -779,7 +925,8 @@ async def test_batch_run_deleted_during_first_interpretation(
 
     # Then the deletion occurs:
     interp_dne_event = await channel_layer.receive(channel_name)
-    assert interp_dne_event["type"] == "run_disappeared"
+    assert interp_dne_event["type"] == "websocket_controller_progress_reported"
+    assert interp_dne_event["description"] == "run disappeared"
 
     # The worker should then exit:
     await worker_comm.wait()
@@ -912,7 +1059,8 @@ async def test_batch_run_deleted_during_second_interpretation(
 
     # Then the deletion occurs:
     interp_dne_event = await channel_layer.receive(channel_name)
-    assert interp_dne_event["type"] == "run_disappeared"
+    assert interp_dne_event["type"] == "websocket_controller_progress_reported"
+    assert interp_dne_event["description"] == "run disappeared"
 
     # The worker should then exit:
     await worker_comm.wait()
@@ -1323,19 +1471,13 @@ async def test_batch_run_no_problems(
         MatchingAllelePair(
             allele_1=f"{locus}*01:01",
             allele_2=f"{locus}*02:02",
-            standard_bin=(1, 8) * 100 + (2, 8) + (1, 8) * (134) + (4, 2) * 138,
+            standard_bin=(1, 8) * 100 + (2, 8) + (1, 8) * (34) + (4, 2) * 138,
             mismatch_count=1,
         ),
-        # MatchingAllelePair(
-        #     allele_1=f"{locus}*03:01",
-        #     allele_2=f"{locus}*04:02",
-        #     standard_bin=(1, 8) * 200 + (2, 8) + (1, 8) * (34) + (4, 2) * 138,
-        #     mismatch_count=1,
-        # ),
         MatchingAllelePair(
             allele_1=f"{locus}*03:01",
             allele_2=f"{locus}*04:02",
-            standard_bin=(1, 8) * 100 + (2, 8) + (1, 8) * (34) + (4, 2) * 138,
+            standard_bin=(1, 8) * 50 + (2, 8) + (1, 8) * (84) + (4, 2) * 138,
             mismatch_count=1,
         ),
     ]
@@ -1439,12 +1581,12 @@ async def test_batch_run_no_problems(
     await interp_2.matching_allele_pairs.aget(
         allele_1=f"{locus}*01:01",
         allele_2=f"{locus}*02:02",
-        sequence="AT" * 100 + "CT" + "AT" * 134 + "GC" * 138,
+        sequence="AT" * 100 + "CT" + "AT" * 34 + "GC" * 138,
     )
     await interp_2.matching_allele_pairs.aget(
         allele_1=f"{locus}*03:01",
         allele_2=f"{locus}*04:02",
-        sequence="AT" * 100 + "CT" + "AT" * 34 + "GC" * 138,
+        sequence="AT" * 50 + "CT" + "AT" * 84 + "GC" * 138,
     )
 
 
