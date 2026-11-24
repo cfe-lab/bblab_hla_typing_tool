@@ -497,18 +497,12 @@ async def test_interpretation_failed(
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_run_failed_not_during_interpretation(
+async def test_worker_failed_before_run_set_up(
     db,
     single_sequence_run: Run,
     ssr_interp: Interpretation,  # needs to be here for setup purposes
-    mock_hla_algorithm_stuff: MockHLAStuff,
     worker_comm: ApplicationCommunicator,
 ):
-    channel_name: str = "testing_channel"
-    channel_layer = await prepared_channel_layer(
-        single_sequence_run.session.pk, channel_name
-    )
-
     # Kick off the run:
     await worker_comm.send_input(
         {
@@ -517,25 +511,76 @@ async def test_run_failed_not_during_interpretation(
         }
     )
 
-    # # We expect a failure right away:
-    # bad_input_event = await channel_layer.receive(channel_name)
-    # assert bad_input_event["type"] == "websocket_controller_progress_reported"
-    # assert bad_input_event["description"] == "worker failure"
-
+    # The failure occurs before the worker knows what run it's serving, so
+    # cannot signal a failure through the DB or through the channel layer.
     # The worker should then exit:
     with pytest.raises(pydantic.ValidationError):
         await worker_comm.wait()
 
-    # # The interpretation should be untouched
-    # await ssr_interp.arefresh_from_db()
-    # assert ssr_interp.status == Interpretation.PENDING
-    # assert ssr_interp.start_time is None
-    # assert ssr_interp.end_time is None
-    # assert await ssr_interp.matching_allele_pairs.acount() == 0
+    # The interpretation should be untouched
+    await ssr_interp.arefresh_from_db()
+    assert ssr_interp.status == Interpretation.PENDING
+    assert ssr_interp.start_time is None
+    assert ssr_interp.end_time is None
+    assert await ssr_interp.matching_allele_pairs.acount() == 0
 
-    # await single_sequence_run.arefresh_from_db()
-    # assert single_sequence_run.failed
-    # assert single_sequence_run.failure_reason == "FOOO get text here"
+    await single_sequence_run.arefresh_from_db()
+    assert not single_sequence_run.failed
+    assert single_sequence_run.failure_reason == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_worker_failed_outside_of_interpretation(
+    db,
+    mocker,
+    single_sequence_run: Run,
+    ssr_interp: Interpretation,  # needs to be here for setup purposes
+    worker_comm: ApplicationCommunicator,
+):
+    channel_name: str = "testing_channel"
+    channel_layer = await prepared_channel_layer(
+        single_sequence_run.session.pk, channel_name
+    )
+
+    # Fiddle with this method to cause it to fail:
+    mocker.patch(
+        "django_bblab_hla_typing_tool.consumers.HLAAlgorithm.read_hla_standards",
+        side_effect=RuntimeError("Testing failure outside of interpretation"),
+    )
+
+    # Kick off the run:
+    await worker_comm.send_input(
+        {
+            "type": "worker_process_run",
+            "run_id": single_sequence_run.pk,
+        }
+    )
+
+    # The failure occurs after the worker is "set up" with a Run, so it signals
+    # the failure through the DB and the channel layer.
+    failure_event = await channel_layer.receive(channel_name)
+    assert failure_event["type"] == "websocket_controller_progress_reported"
+    assert failure_event["description"] == "worker failure"
+
+    # The worker should then exit:
+    with pytest.raises(RuntimeError):
+        await worker_comm.wait()
+
+    # The interpretation should be untouched:
+    await ssr_interp.arefresh_from_db()
+    assert ssr_interp.status == Interpretation.PENDING
+    assert ssr_interp.start_time is None
+    assert ssr_interp.end_time is None
+    assert await ssr_interp.matching_allele_pairs.acount() == 0
+
+    # The run should be marked as failed:
+    await single_sequence_run.arefresh_from_db()
+    assert single_sequence_run.failed
+    assert (
+        single_sequence_run.failure_reason
+        == "Testing failure outside of interpretation"
+    )
 
 
 @pytest.mark.asyncio

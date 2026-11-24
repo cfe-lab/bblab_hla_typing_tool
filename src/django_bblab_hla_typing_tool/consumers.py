@@ -537,19 +537,20 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 f"Worker {self.channel_name}: an unexpected error occurred."
             )
             try:
+                # If there's a run, we can signal the failure.
                 self.run.failed = True
                 self.run.failure_reason = str(e)
                 self.run.save()
+
+                async_to_sync(self.channel_layer.group_send)(
+                    HLAToolConsumer.channel_group_name(self.run.session),
+                    {
+                        "type": "websocket_controller_progress_reported",
+                        "description": "worker failure",
+                    },
+                )
             except AttributeError:
                 pass
-
-            async_to_sync(self.channel_layer.group_send)(
-                self.controllers_group_name,
-                {
-                    "type": "websocket_controller_progress_reported",
-                    "description": "worker failure",
-                },
-            )
 
             raise e
 
