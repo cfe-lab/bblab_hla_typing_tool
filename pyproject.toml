@@ -86,7 +86,8 @@ hla-algorithm = { git = "https://github.com/cfe-lab/hla_algorithm", tag = "v1.1.
 [tool.pytest.ini_options]
 pythonpath = ["basic_project"]
 minversion = "6.0"
-# addopts = "-ra -n 4 --cov --cov-report term --cov-report xml --strict-markers -m 'not slow'"
+# addopts = "-ra -n 4 --cov --cov-report term --cov-report xml --strict-markers"
+addopts = "-ra --cov --cov-report term --cov-report xml"
 # markers = [
 #   "integration: Run integration tests",
 #   "slow: Run integration tests that take a really long time",
@@ -98,9 +99,16 @@ testpaths = ["src/django_bblab_hla_typing_tool"]
 [tool.coverage.run]
 branch = true
 parallel = true
-source = ["."]
-omit = [
-
+include = [
+  "src/django_bblab_hla_typing_tool/admin.py",
+  "src/django_bblab_hla_typing_tool/apps.py",
+  "src/django_bblab_hla_typing_tool/consumers.py",
+  "src/django_bblab_hla_typing_tool/models.py",
+  "src/django_bblab_hla_typing_tool/routing.py",
+  "src/django_bblab_hla_typing_tool/serializers.py",
+  "src/django_bblab_hla_typing_tool/urls.py",
+  "src/django_bblab_hla_typing_tool/utils.py",
+  "src/django_bblab_hla_typing_tool/views.py",
 ]
 
 [tool.coverage.report]
