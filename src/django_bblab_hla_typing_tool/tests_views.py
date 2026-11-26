@@ -584,7 +584,14 @@ def test_get_queryset_only_shows_associated_runs(db, hla_allele_list: HLAAlleleL
         ),
     ],
 )
-def test_index(db, temp_media_root, raw_hla_allele_lists: list[Path], client: Client):
+@pytest.mark.parametrize("existing_session", [True, False])
+def test_index(
+    db,
+    temp_media_root,
+    raw_hla_allele_lists: list[Path],
+    existing_session: bool,
+    client: Client,
+):
     # Create HLAAlleleList objects:
     allele_lists: list[HLAAlleleList] = []
     for idx, raw_allele_list_path in enumerate(raw_hla_allele_lists):
@@ -600,6 +607,10 @@ def test_index(db, temp_media_root, raw_hla_allele_lists: list[Path], client: Cl
         )
         hla_allele_list.save()
         allele_lists.append(hla_allele_list)
+
+    if existing_session:
+        # This instantiates and saves the session:
+        client.session
 
     response: Response = client.get("/hla_typing/")
     assert len(response.templates) == 1

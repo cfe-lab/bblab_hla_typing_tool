@@ -245,6 +245,19 @@ def test_channel_group_name(session_pk: str, expected_name: str):
     assert HLAToolConsumer.channel_group_name(s) == expected_name
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+async def test_hla_tool_consumer_disconnect(db, session_store):
+    wsc = WebsocketCommunicator(
+        HLAToolConsumer.as_asgi(),
+        "ws/hla/",
+    )
+    wsc.scope["session"] = session_store
+
+    await wsc.connect()
+    await wsc.disconnect()
+
+
 @pytest.fixture
 def websocket_comm(session_store) -> Generator[WebsocketCommunicator, None, None]:
     wsc = WebsocketCommunicator(
@@ -833,6 +846,35 @@ async def test_receive_batch_or_single_sequence_run_with_finished_run(
         with pytest.raises(Run.DoesNotExist):
             await complete_run.arefresh_from_db()
 
+        await _run_triggered_helper(
+            session_store.session_key,
+            mode,
+            websocket_comm,
+            hla_allele_list,
+            channel_name,
+            channel_layer,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("mode", ["batch", "single_sequence"])
+async def test_receive_batch_or_single_sequence_run_with_run_deleted_just_beforehand(
+    websocket_comm: WebsocketCommunicator,
+    channel_name: str,
+    channel_layer,
+    session_store,
+    complete_run: Run,
+    hla_allele_list: HLAAlleleList,
+    mode: JOB_INSTRUCTION_TYPE,
+):
+    async with _connect_to_websocket(
+        websocket_comm, "single sequence interpretation complete"
+    ):
+        # Delete the run:
+        await complete_run.adelete()
+
+        await _trigger_run(mode, hla_allele_list, websocket_comm)
         await _run_triggered_helper(
             session_store.session_key,
             mode,

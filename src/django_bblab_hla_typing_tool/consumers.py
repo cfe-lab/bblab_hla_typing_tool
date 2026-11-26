@@ -275,7 +275,7 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                         {"type": "websocket_controller_run_cancelled"},
                     )
 
-        elif received.instruction in ("batch", "single_sequence"):
+        else:  # "batch" or "single_sequence"
             self._create_and_start_run(
                 cast(Literal["batch", "single_sequence"], received.instruction),
                 cast(int, received.hla_allele_list_key),
