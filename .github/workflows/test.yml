@@ -19,6 +19,17 @@ jobs:
     name: Unit tests
     runs-on: [ubuntu-latest]
 
+    env:
+      BBLAB_DB_NAME: bblab_django
+      BBLAB_DB_HOST: db
+      BBLAB_DB_USER: django_user
+      BBLAB_DB_PASSWORD: db_user_password
+      BBLAB_DB_ROOT_PASSWORD: db_root_password
+      BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+      REDIS_DATA_DIR: ${{ runner.temp }}/redis
+      MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+      MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+
     steps:
       - uses: actions/checkout@v4.2.2
 
@@ -36,16 +47,6 @@ jobs:
           services: |
             webserver
             db
-        env:
-          BBLAB_DB_NAME: bblab_django
-          BBLAB_DB_HOST: db
-          BBLAB_DB_USER: django_user
-          BBLAB_DB_PASSWORD: db_user_password
-          BBLAB_DB_ROOT_PASSWORD: db_root_password
-          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
-          REDIS_DATA_DIR: ${{ runner.temp }}/redis
-          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
-          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
       - name: Set up user perms for the test database
         # Note: don't pass the password on the command line in normal operation
