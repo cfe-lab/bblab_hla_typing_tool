@@ -140,13 +140,13 @@ def pair_exons(
         try:
             check_length(locus, str(sr.seq), sr.id or "")
         except BadLengthException:
-            bad_length.append((sr.id, len(sr.seq)))
+            bad_length.append((sr.id or "", len(sr)))
             continue
 
         try:
             check_bases(str(sr.seq))
         except InvalidBaseException:
-            invalid_bases.append(sr.id)
+            invalid_bases.append(str(sr.id))
             continue
 
         helper_result: PairExonsHelperResult = pair_exons_helper(sr, unmatched)

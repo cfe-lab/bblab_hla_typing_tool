@@ -228,7 +228,7 @@ def mock_hla_algorithm_stuff(mocker) -> MockHLAStuff:
     # This will typically be accessed in our tests:
     mock_instance.hla_standards = {}
 
-    mock_standards_values = {
+    mock_standards_values: dict[HLA_LOCUS, MagicMock] = {
         "A": MagicMock(),
         "B": MagicMock(),
         "C": MagicMock(),

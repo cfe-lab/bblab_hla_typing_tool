@@ -144,7 +144,7 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                 result,
             )
 
-        return self.run
+        return cast(Run, self.run)
 
     class SingleSequenceInputError(Exception):
         pass
@@ -177,7 +177,7 @@ class HLAToolConsumer(JsonWebsocketConsumer):
 
         # Having reached here, we have a good single sequence run with exactly
         # one matched sequence.
-        self.run: Run = Run(
+        self.run = Run(
             session=self.session,
             mode=Run.SINGLE_SEQUENCE,
             hla_allele_list=hla_allele_list,
@@ -205,7 +205,7 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         mismatch_tolerance: int,
         pair_exons_result: PairExonsResult,
     ):
-        self.run: Run = Run(
+        self.run = Run(
             session=self.session,
             mode=Run.BATCH,
             hla_allele_list=hla_allele_list,
@@ -330,15 +330,18 @@ class HLAToolConsumer(JsonWebsocketConsumer):
                 self.run.refresh_from_db()
             return
 
+        # Makes mypy happy:
+        my_run: Run = cast(Run, self.run)
+
         # If the run has any interpretations in it (i.e. it doesn't only
         # contain errors), then kick off the job:
-        if self.run.interpretations.count() > 0:
+        if my_run.interpretations.count() > 0:
             self.send_json({"status": "starting job"})
             async_to_sync(self.channel_layer.send)(
                 "hla_worker",
                 {
                     "type": "worker_process_run",
-                    "run_id": self.run.id,
+                    "run_id": my_run.id,
                 },
             )
         # Either way, report that progress occurred to all websockets:
@@ -348,7 +351,9 @@ class HLAToolConsumer(JsonWebsocketConsumer):
         )
 
     def websocket_controller_run_cancelled(self, event) -> None:
-        self.run.refresh_from_db()
+        if self.run is None:
+            return
+        cast(Run, self.run).refresh_from_db()
         self.send_json({"status": "run cancelled"})
 
     def websocket_controller_worker_started_run(self, event) -> None:
@@ -442,7 +447,7 @@ class HLAToolWorkerConsumer(SyncConsumer):
                 f"Worker {self.channel_name} taking on run {params.run_id}"
             )
 
-            self.run: Run = Run.objects.get(pk=params.run_id)
+            self.run: Run | None = Run.objects.get(pk=params.run_id)
             self.run.worker_channel_name = self.channel_name
             self.run.save()
 
@@ -538,12 +543,14 @@ class HLAToolWorkerConsumer(SyncConsumer):
             )
             try:
                 # If there's a run, we can signal the failure.
-                self.run.failed = True
-                self.run.failure_reason = str(e)
-                self.run.save()
+                # This is pure mypy placation:
+                my_run: Run = cast(Run, self.run)
+                my_run.failed = True
+                my_run.failure_reason = str(e)
+                my_run.save()
 
                 async_to_sync(self.channel_layer.group_send)(
-                    HLAToolConsumer.channel_group_name(self.run.session),
+                    HLAToolConsumer.channel_group_name(my_run.session),
                     {
                         "type": "websocket_controller_progress_reported",
                         "description": "worker failure",
@@ -610,8 +617,9 @@ class HLAToolWorkerConsumer(SyncConsumer):
                         sequence=bin2nuc(match_details.standard_bin),
                     )
 
-                self.run.refresh_from_db()
-                if self.run.cancelled:
+                my_run: Run = cast(Run, self.run)
+                my_run.refresh_from_db()
+                if my_run.cancelled:
                     interpretation.status = Interpretation.STOPPED
                     interpretation.end_time = datetime.now(tz=UTC)
                     interpretation.save()

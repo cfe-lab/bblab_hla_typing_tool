@@ -1,7 +1,7 @@
 from typing import Final
 
 import pytest
-from Bio.Seq import MutableSeq, Seq
+from Bio.Seq import Seq
 from Bio.SeqIO import SeqRecord
 from hla_algorithm.models import (
     HLACombinedStandard,
@@ -19,6 +19,7 @@ from .utils import (
     MatchingAllelePairRow,
     PairExonsHelperResult,
     PairExonsResult,
+    UnmatchedSequences,
     pair_exons,
     pair_exons_helper,
 )
@@ -432,7 +433,7 @@ DUMMY_FREQUENCIES: Final[dict[HLAProteinPair, int]] = {
 )
 def test_pair_exons_helper(
     sr: SeqRecord,
-    unmatched: dict[EXON_NAME, dict[str, Seq | MutableSeq | None]],
+    unmatched: UnmatchedSequences,
     expected_id: str,
     expected_is_exon: bool,
     expected_matched: bool,

@@ -248,10 +248,7 @@ def test_channel_group_name(session_pk: str, expected_name: str):
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.asyncio
 async def test_hla_tool_consumer_disconnect(db, session_store):
-    wsc = WebsocketCommunicator(
-        HLAToolConsumer.as_asgi(),
-        "ws/hla/",
-    )
+    wsc = WebsocketCommunicator(HLAToolConsumer.as_asgi(), "ws/hla/")
     wsc.scope["session"] = session_store
 
     await wsc.connect()
@@ -1280,6 +1277,18 @@ async def test_websocket_controller_run_cancelled(
         await websocket_comm.send_input({"type": "websocket_controller_run_cancelled"})
 
         assert await websocket_comm.receive_json_from() == {"status": "run cancelled"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_websocket_controller_run_cancelled_no_existing_run(
+    websocket_comm: WebsocketCommunicator,
+):
+    async with _connect_to_websocket(websocket_comm, "no run found"):
+        # Another HLAToolConsumer signals on the channel layer:
+        await websocket_comm.send_input({"type": "websocket_controller_run_cancelled"})
+        # Nothing happens:
+        assert await websocket_comm.receive_nothing()
 
 
 @pytest.mark.asyncio

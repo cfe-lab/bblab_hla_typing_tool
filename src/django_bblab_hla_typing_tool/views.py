@@ -37,7 +37,7 @@ class RunViewSet(
         return self.queryset.filter(session=session)
 
     @action(methods=["get"], detail=True)
-    def get_csv(self, request: Request, pk: int = None):
+    def get_csv(self, request: Request, pk: int | None = None):
         run: Run = self.get_object()
         if not run.is_complete():
             return Response({"completed": False, "output_csv": None})

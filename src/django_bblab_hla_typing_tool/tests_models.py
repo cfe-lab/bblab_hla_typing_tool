@@ -339,7 +339,10 @@ def test_run_clean_bad_cases(
         interpretation.save()
     with pytest.raises(ValidationError) as excinfo:
         run.full_clean()
-        assert {e.code for e in excinfo.messages} == expected_error_codes
+        assert {
+            e.code
+            for e in getattr(excinfo, "messages", [])  # makes mypy happy
+        } == expected_error_codes
 
 
 @pytest.mark.parametrize(
@@ -778,7 +781,7 @@ def test_interpretation_best_matching_allele_pairs_run_before_and_after_complete
     )
     interp.status = Interpretation.COMPLETE
 
-    expected_result = AllelePairs(allele_pairs=(("B*100:01:01", "B*200:01:01"),))
+    expected_result = AllelePairs(allele_pairs=[("B*100:01:01", "B*200:01:01")])
     assert interp.best_matching_allele_pairs == expected_result
 
 
