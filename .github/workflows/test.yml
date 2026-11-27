@@ -24,10 +24,10 @@ jobs:
 
       - name: Set up bind mount directories
         run: |
-          mkdir -p /srv/bblab_site/media
-          mkdir -p /srv/bblab_site/redis
-          mkdir -p /srv/bblab_site/mysql
-          mkdir -p /srv/bblab_site/db_dump
+          mkdir -p $RUNNER_TEMP/media
+          mkdir -p $RUNNER_TEMP/redis
+          mkdir -p $RUNNER_TEMP/mysql
+          mkdir -p $RUNNER_TEMP/db_dump
 
       - name: Launch Docker services
         uses: hoverkraft-tech/compose-action@cdaf49f2d715a87c3387e86cb35c772b14f0efe0 # v3.2.1
@@ -42,6 +42,10 @@ jobs:
           BBLAB_DB_USER: django_user
           BBLAB_DB_PASSWORD: db_user_password
           BBLAB_DB_ROOT_PASSWORD: db_root_password
+          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+          REDIS_DATA_DIR: ${{ runner.temp }}/redis
+          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
       - name: Set up user perms for the test database
         # Note: don't pass the password on the command line in normal operation
