@@ -53,7 +53,7 @@ jobs:
         # Note: don't pass the password on the command line in normal operation
         # (it doesn't matter here because this is an ephemeral test database).
         run: >
-          docker compose exec db mariadb -h db -u root
+          docker compose exec db mariadb -u root
           --password=db_root_password
           -e "GRANT ALL PRIVILEGES ON \`test\_bblab\_django\`.* TO \`django_user\`@\`%\`"
         env:
