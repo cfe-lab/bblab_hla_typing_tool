@@ -32,9 +32,9 @@ jobs:
         uses: hoverkraft-tech/compose-action@cdaf49f2d715a87c3387e86cb35c772b14f0efe0 # v3.2.1
         with:
           compose-file: "./compose.yaml"
-        services: |
-          webserver
-          db
+          services: |
+            webserver
+            db
         env:
           BBLAB_DB_NAME: bblab_django
           BBLAB_DB_HOST: db
