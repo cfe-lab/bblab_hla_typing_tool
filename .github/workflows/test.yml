@@ -65,8 +65,8 @@ jobs:
       - name: Check code
         continue-on-error: true
         run: |
-          docker compose exec webserver uv run mypy src/django_bblab_hla_typing_tool
-          docker compose exec webserver uv run ruff check src/django_bblab_hla_typing_tool
+          docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver uv run mypy src/django_bblab_hla_typing_tool
+          docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver uv run ruff check src/django_bblab_hla_typing_tool
         env:
           BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
           REDIS_DATA_DIR: ${{ runner.temp }}/redis
@@ -77,7 +77,7 @@ jobs:
         # The configuration in pyproject.toml ensures that a coverage.xml file
         # is generated.
         run: |
-          docker compose exec webserver uv run pytest --ds=basic_project.settings_test_mariadb
+          docker compose exec -w /workspaces/bblab_hla_typing_tool//workspaces/bblab_hla_typing_tool/ webserver uv run pytest --ds=basic_project.settings_test_mariadb
         env:
           BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
           REDIS_DATA_DIR: ${{ runner.temp }}/redis
