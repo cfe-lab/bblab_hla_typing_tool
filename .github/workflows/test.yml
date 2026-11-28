@@ -23,8 +23,8 @@ jobs:
       BBLAB_DB_NAME: bblab_django
       BBLAB_DB_HOST: db
       BBLAB_DB_USER: django_user
-      BBLAB_DB_PASSWORD: db_user_password
-      BBLAB_DB_ROOT_PASSWORD: db_root_password
+      BBLAB_DB_PASSWORD: bblab_db_user_password
+      BBLAB_DB_ROOT_PASSWORD: bblab_db_root_password
 
     steps:
       - uses: actions/checkout@v4.2.2
