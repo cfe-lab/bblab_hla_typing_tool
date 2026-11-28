@@ -43,6 +43,7 @@ jobs:
           services: |
             webserver
             db
+          up-flags: "--wait"
         env:
           BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
           REDIS_DATA_DIR: ${{ runner.temp }}/redis
