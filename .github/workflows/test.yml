@@ -73,16 +73,30 @@ jobs:
           MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
           MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
+      - name: Start redis-server
+        id: redis
+        run: docker compose exec webserver redis-server
+        background: true
+        env:
+          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+          REDIS_DATA_DIR: ${{ runner.temp }}/redis
+          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+
       - name: Run tests
         # The configuration in pyproject.toml ensures that a coverage.xml file
         # is generated.
         run: |
+          docker compose exec webserver redis-server >/dev/null &
           docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver uv run pytest --ds=basic_project.settings_test_mariadb
         env:
           BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
           REDIS_DATA_DIR: ${{ runner.temp }}/redis
           MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
           MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+
+      - name: Close redis
+        cancel: redis
 
       # - name: Upload coverage reports to Codecov
       #   uses: codecov/codecov-action@v5
