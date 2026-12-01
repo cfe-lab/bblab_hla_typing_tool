@@ -52,7 +52,7 @@ jobs:
 
       - name: Test that the mariadb database is ready
         run: >
-          docker compose exec db mariadb-admin --password=$BBLAB_DB_ROOT_PASSWORD
+          docker compose exec db mariadb-admin --password=$BBLAB_DB_ROOT_PASSWORD status
         continue-on-error: true
         env:
           BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
