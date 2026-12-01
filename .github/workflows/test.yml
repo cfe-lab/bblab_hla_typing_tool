@@ -55,21 +55,21 @@ jobs:
         run: |
           docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver uv run mypy src/django_bblab_hla_typing_tool
           docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver uv run ruff check src/django_bblab_hla_typing_tool
-        env:
-          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
-          REDIS_DATA_DIR: ${{ runner.temp }}/redis
-          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
-          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+        # env:
+        #   BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+        #   REDIS_DATA_DIR: ${{ runner.temp }}/redis
+        #   MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+        #   MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
       - name: Start redis-server
         id: redis
         run: docker compose exec webserver redis-server
         background: true
-        env:
-          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
-          REDIS_DATA_DIR: ${{ runner.temp }}/redis
-          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
-          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+        # env:
+        #   BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+        #   REDIS_DATA_DIR: ${{ runner.temp }}/redis
+        #   MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+        #   MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
       - name: Set up user perms for the test database
         # Note: don't pass the password on the command line in normal operation
@@ -78,11 +78,11 @@ jobs:
           docker compose exec db mariadb -u root
           --password=$BBLAB_DB_ROOT_PASSWORD
           -e "GRANT ALL PRIVILEGES ON \`test\_$BBLAB_DB_NAME\`.* TO \`$BBLAB_DB_USER\`@\`%\`"
-        env:
-          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
-          REDIS_DATA_DIR: ${{ runner.temp }}/redis
-          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
-          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+        # env:
+        #   BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+        #   REDIS_DATA_DIR: ${{ runner.temp }}/redis
+        #   MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+        #   MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
       - name: Run tests
         # The configuration in pyproject.toml ensures that a coverage.xml file
@@ -90,11 +90,11 @@ jobs:
         run: >
           docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver
           uv run pytest --ds=basic_project.settings_test_mariadb
-        env:
-          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
-          REDIS_DATA_DIR: ${{ runner.temp }}/redis
-          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
-          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+        # env:
+        #   BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+        #   REDIS_DATA_DIR: ${{ runner.temp }}/redis
+        #   MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+        #   MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
       - name: Close redis
         cancel: redis
