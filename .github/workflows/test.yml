@@ -50,6 +50,26 @@ jobs:
           MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
           MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
+      - name: Test that the mariadb database is ready
+        run: >
+          docker compose exec db mariadb-admin --password=$BBLAB_DB_ROOT_PASSWORD
+        continue-on-error: true
+        env:
+          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+          REDIS_DATA_DIR: ${{ runner.temp }}/redis
+          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+
+      - name: Test the mariadb socket
+        run: >
+          docker compose exec db ss -ln
+        continue-on-error: true
+        env:
+          BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
+          REDIS_DATA_DIR: ${{ runner.temp }}/redis
+          MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
+          MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
+
       - name: Set up user perms for the test database
         # Note: don't pass the password on the command line in normal operation
         # (it doesn't matter here because this is an ephemeral test database).
