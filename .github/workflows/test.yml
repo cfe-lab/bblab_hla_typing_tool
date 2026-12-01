@@ -77,7 +77,7 @@ jobs:
         run: >
           docker compose exec db mariadb -u root
           --password=$BBLAB_DB_ROOT_PASSWORD
-          -e "GRANT ALL PRIVILEGES ON \`test\_bblab\_django\`.* TO \`$BBLAB_DB_USER\`@\`%\`"
+          -e "GRANT ALL PRIVILEGES ON \`test\_$BBLAB_DB_NAME\`.* TO \`$BBLAB_DB_USER\`@\`%\`"
         env:
           BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
           REDIS_DATA_DIR: ${{ runner.temp }}/redis
