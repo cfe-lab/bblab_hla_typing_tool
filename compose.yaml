@@ -61,4 +61,4 @@ services:
       - ${MYSQL_DATA_DIR:-/srv/bblab_site/mysql}:/var/lib/mysql
       - ${MYSQL_INITIALIZATION_DIR:-/srv/bblab_site/db_dump}:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD", "mariadb-admin", "--password=bblab_db_root_password", "status"]
+      test: mariadb-admin --password=$MYSQL_ROOT_PASSWORD status
