@@ -71,31 +71,11 @@ jobs:
           MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
           MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
 
-      # - name: Test that the mariadb database is ready
-      #   run: >
-      #     docker compose exec db mariadb-admin --password=$BBLAB_DB_ROOT_PASSWORD status
-      #   continue-on-error: true
-      #   env:
-      #     BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
-      #     REDIS_DATA_DIR: ${{ runner.temp }}/redis
-      #     MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
-      #     MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
-
-      # - name: Test the mariadb socket
-      #   run: >
-      #     docker compose exec db ss -ln
-      #   continue-on-error: true
-      #   env:
-      #     BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
-      #     REDIS_DATA_DIR: ${{ runner.temp }}/redis
-      #     MYSQL_DATA_DIR: ${{ runner.temp }}/mysql
-      #     MYSQL_INITIALIZATION_DIR: ${{ runner.temp }}/db_dump
-
       - name: Set up user perms for the test database
         # Note: don't pass the password on the command line in normal operation
         # (it doesn't matter here because this is an ephemeral test database).
         run: >
-          docker compose exec webserver mariadb -h db -u root
+          docker compose exec db mariadb -u root
           --password=bblab_db_root_password
           -e "GRANT ALL PRIVILEGES ON \`test\_bblab\_django\`.* TO \`django_user\`@\`%\`"
         env:
@@ -107,8 +87,9 @@ jobs:
       - name: Run tests
         # The configuration in pyproject.toml ensures that a coverage.xml file
         # is generated.
-        run: |
-          docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver uv run pytest --ds=basic_project.settings_test_mariadb
+        run: >
+          docker compose exec -w /workspaces/bblab_hla_typing_tool/ webserver
+          uv run pytest --ds=basic_project.settings_test_mariadb
         env:
           BBLAB_MEDIA_ROOT: ${{ runner.temp }}/media
           REDIS_DATA_DIR: ${{ runner.temp }}/redis
