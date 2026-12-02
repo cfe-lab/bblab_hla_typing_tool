@@ -4,6 +4,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     volumes:
       - .:/workspaces/bblab_hla_typing_tool
       - ${BBLAB_MEDIA_ROOT:-/srv/bblab_site/media}:/srv/basic_project/media
@@ -25,6 +30,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     volumes:
       - .:/workspaces/bblab_hla_typing_tool
       - ${BBLAB_MEDIA_ROOT:-/srv/bblab_site/media}:/srv/basic_project/media
@@ -45,6 +55,8 @@ services:
     command: redis-server
     volumes:
       - ${REDIS_DATA_DIR:-/srv/bblab_site/redis}:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
 
   db:
     image: mariadb:11.6
@@ -61,4 +73,4 @@ services:
       - ${MYSQL_DATA_DIR:-/srv/bblab_site/mysql}:/var/lib/mysql
       - ${MYSQL_INITIALIZATION_DIR:-/srv/bblab_site/db_dump}:/docker-entrypoint-initdb.d
     healthcheck:
-      test: mariadb-admin --password=${BBLAB_DB_ROOT_PASSWORD:?no root password set} status
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
