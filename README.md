@@ -29,22 +29,32 @@ is treated as an installed package and not as code that lives in your project.
 
 These instructions assume that your server is deployed using Docker compose.
 
-1. Install the package into the Python environment of your server, e.g. using
+### Source changes in your project
+
+#### Install the Python package
+
+Install the package into the Python environment of your server, e.g. using
 `pip` or `uv`.  For example, using `uv`:
 ```
 uv add git+https://github.com/cfe-lab/bblab_hla_typing_tool.git --tag [desired version]
 ```
 
-2. Update your server's `settings.py` file to "install" the app as well as some
-of its dependencies.  For example, in the bblab server, make sure the
-`INSTALLED_APPS` setting includes the following:
+#### Update your project's `settings.py`
 
-```
+Update your project's `settings.py` file to "install" the app as well as some
+of its dependencies.
+
+##### `INSTALLED_APPS`
+
+Make sure the `INSTALLED_APPS` setting includes the following:
+
+```python
 INSTALLED_APPS = [
     "daphne",  # must go first
     "channels",
     "rest_framework",
     "django_bblab_hla_typing_tool.apps.BblabHlaTypingToolConfig",
+    # These are probably already here, but make sure:
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -69,73 +79,121 @@ from a dropdown menu for their analyses.
 tool, the authentication functionality is still required for the admin page.
 * `django.contrib.sessions`: users of the site are isolated from each other
 using their browser sessions.
-* The other modules here are pretty typical of many Django apps and are likely
-already installed on your server.
+* The other modules here are typically required by Django projects and are
+likely already installed on yours.
 
-3. Still in your `settings.py`, make sure that your `MIDDLEWARE` setting
+##### `MIDDLEWARE`
+
+Still in your `settings.py`, make sure that your `MIDDLEWARE` setting
 contains both `django.contrib.sessions.middleware.SessionMiddleware` and
-`django.contrib.auth.middleware.AuthenticationMiddleware`.  These are used by
-Django for its sessions and authentication functionality.  (These will also
-likely already be included in your server's `MIDDLEWARE` setting.)
+`django.contrib.auth.middleware.AuthenticationMiddleware`.  (These are likely
+already there.)  These are used by Django for its sessions and authentication
+functionality.
 
-4. If it isn't there already, add an `asgi.py` file to your project.  A basic
+#### Add an `asgi.py` file and point your settings at it
+
+If it isn't there already, add an `asgi.py` file to your project.  A basic
 example is provided [in this repo](/basic_project/basic_project/asgi.py), which
-you can modify for your project.
+you can modify for your project.  This defines the ASGI "configuration" that
+represents your project, and is used by `daphne` to know what to serve.
 
-5. With that done, you must now add an `ASGI_APPLICATION` setting to your
-project's settings as well.  For example, for the bblab server, add
-```
+With that done, you must now add an `ASGI_APPLICATION` setting to your
+project's settings as well.  For example, for the bblab server, add `asgi.py`
+to the `bblab_site` directory (i.e. the directory that contains `settings.py`)
+and add:
+
+```python
 ASGI_APPLICATION = "bblab_site.asgi.application"
 ```
-to `settings.py.
 
-6. Configure your Docker compose to include a Redis service named `redis` and
+to `settings.py`.
+
+### Docker compose configuration
+
+#### Configure support services
+
+Configure your Docker compose to include a Redis service named `redis` and
 a MariaDB service named `db` if these do not already exist.  Examples
 of such a configuration may be found in [compose.yaml](compose.yaml);
 copy and modify the `redis` and `db` services as appropriate for your system.
-Note the environment variables and bind mounts that you'll have to set up.
+Note the environment variables and bind mounts that you'll have to set up, as
+some of these will be required for the Django project as well as for the
+worker service defined in the next step.
 
-7. Set up at least one "worker" in your Docker compose configuration.  This is
-the process that performs the HLA interpretations.  Download a Docker image
+#### Configure a worker service
+
+Set up at least one "worker" in your Docker compose configuration.  This is
+the process that performs the HLA interpretations: when a new analysis is
+started, the webserver will signal the worker, which then picks up the task and
+communicates its progress back to the webserver.  Download a Docker image
 from our internal Docker repository if possible, or build one using the
-Dockerfile in this repo.  Copy/mimic the config from [compose.yaml](compose.yaml)
-for this, noting the bind mounts and variables that are required.  This is
-a separate Django process from your webserver that uses the same database and
-media directory, so those must be set up as they are for your webserver.
+Dockerfile in this repo.  Copy/mimic the config from
+[compose.yaml](compose.yaml) for this, noting the bind mounts and variables
+that are required.  This worker needs the same database configuration and media
+directory as your webserver, so ensure that the environment variables and bind
+mounts are set up accordingly.
 
-8. Add another service to your Docker compose to run the ASGI server.  Typically
+#### Configure an ASGI server
+
+Add another service to your Docker compose to run the ASGI server.  Typically
 this will be `daphne`, the ASGI server recommended by Django Channels.  This
 server is production-ready and you could use it to serve the entire project, but
 if you already have a server such as Apache or nginx configured, you can
 leave them in place and configure them to act as a reverse proxy that forwards
 websocket connections to the ASGI server.
 
-9. Start (or restart) the webserver.
+An example of configuring Apache:
+[Django Channels Deployment with Docker & Apache][apache_channels]
 
-10. Once the webserver is running, `docker exec` into the webserver container,
-and in your project directory, run the management command `migrate`.  This
-prepares the database for this app.  While you're still in this shell...
+An example of configuring nginx:
+[Django Channels "Deploying" documentation example][nginx_channels]
 
-11. Create a superuser for your project if you don't already have one.  To do
-this, run the management command `createsuperuser` and follow the prompts.
-Again, while still in this shell...
+[apache_channels]: https://tech-mentors.net/en/blog/django-channels-docker-apache/
+[nginx_channels]: https://channels.readthedocs.io/en/latest/deploying.html#nginx-supervisor-ubuntu
 
-12. Create at least one HLA allele list by using the
-[`update_alleles`][update_alleles_script] script in the HLA algorithm code.
-This script pulls the HLA allele list from the [ANHIG IMGTHLA repository][anhig]
+### First tasks when spinning up
+
+#### Prepare the database
+
+Start (or restart) the webserver and bring up any other new services you
+created in steps 6 and 7.  Once the webserver is running, `docker exec` into
+the webserver container, and in your project directory, run the management
+command `migrate`.  For example, in the bblab server, navigate to
+`/opt/bblab_site` and run:
+
+```bash
+/opt/bblab_site$ uv run manage.py migrate
+```
+
+#### Create an admin user
+
+This prepares the database for this app.  Then, create a superuser for your
+project if you don't already have one.  To do this, run the management command
+`createsuperuser` and follow the prompts.  For example, in the bblab server,
+in the same directory as above:
+
+```bash
+/opt/bblab_site$ uv run manage.py createsuperuser
+```
+
+Still in this shell, create at least one HLA allele list by using the
+[`update_alleles`][update_alleles_script] script provided by the HLA algorithm
+module.  This script pulls the HLA allele list from the
+[ANHIG IMGTHLA repository][anhig]
 repository and turns it into a YAML config file for the HLA algorithm.  For
-example, assuming your webserver uses `uv` to manage the Django project's Python
-environment, and you want to run:
+example, in the bblab server, if you want to download v3.66.0 of the alleles,
+you would run
+```bash
+/opt/bblab_site$ uv run update_alleles v3.66.0-alpha
 ```
-uv run update_alleles [Git tag of the version you want]
-```
-This produces a YAML file called `hla_standards.yaml`; keep this file for the
+(Note that we give it the Git *tag* name rather than the release name.)  This
+produces a YAML file called `hla_standards.yaml`; keep this file for the
 next step.
 
 [update_alleles_script]: https://github.com/cfe-lab/hla_algorithm/blob/main/src/hla_algorithm/update_alleles.py
 [anhig]: https://github.com/ANHIG/IMGTHLA
 
-12. In a browser, navigate to `[your project]/admin` and log in as the
+In a browser, navigate to `[your project]/admin` and log in as the
 superuser created in the previous step.  Add the HLA allele list you created in
 the previous step by clicking the "Add" link next to "Hla allele lists" in
 the "BBLAB_HLA_TYPING_TOOL" section.  Upload the file and give this list a name;
