@@ -3,7 +3,7 @@ FROM python:3.13.3-bookworm
 EXPOSE 8000
 
 RUN apt update
-RUN apt install -y curl default-libmysqlclient-dev redis
+RUN apt install -y curl default-libmysqlclient-dev redis libpython3.11-dev
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 ENV PATH="/root/.local/bin:$PATH"
 
