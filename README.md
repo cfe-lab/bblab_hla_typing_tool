@@ -90,6 +90,10 @@ contains both `django.contrib.sessions.middleware.SessionMiddleware` and
 already there.)  These are used by Django for its sessions and authentication
 functionality.
 
+##### `CHANNEL_LAYERS`
+
+FIXME fill this in
+
 #### Add an `asgi.py` file and point your settings at it
 
 If it isn't there already, add an `asgi.py` file to your project.  A basic
